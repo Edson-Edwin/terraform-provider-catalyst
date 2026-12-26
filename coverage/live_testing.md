@@ -9,8 +9,11 @@ See the [provider credentials guide](../docs/index.md) and
 
 ## December 26, 2026 preview results
 
-Source was the `0.1.0-alpha.1` candidate based on `defd3ded755b`, including
-the current-user correction before release. The tests used the CLI OAuth
+The [signed GitHub prerelease](https://github.com/Edson-Edwin/terraform-provider-catalyst/releases/tag/v0.1.0-alpha.1) is commit `91780c6ff958`.
+The first checks ran on the development candidate. Subsequent runs verified
+the corrected current-user and Gateway behavior. A clean mirror install of
+the downloaded Linux amd64 package passed a live read-only project plan
+with zero changes. Direct Registry installation remains pending. The tests used the CLI OAuth
 access token in memory and a disposable India Development project.
 Only explicitly listed cases were verified.
 
@@ -22,7 +25,8 @@ Only explicitly listed cases were verified.
 | `web_client_versions` | Passed list and plan checks. A specific live history record was not tested. |
 | `datastream_channels`, `browser_grids` | Data Streams returned HTTP 401 `OAUTH_SCOPE_MISMATCH` and Browser Grid returned HTTP 404 `INVALID_ID`. Neither response is evidence of an empty collection. |
 | AppSail | Passed Node 22 deployment, import, application and configuration changes, stable plans and cleanup. |
-| Function | Passed BasicIO Node 22 deployment, Node 24 update, import, code, memory and environment changes, stable plans and cleanup. |
+| AppSail runtime matrix | Across the lifecycle and website checks, deployments passed on Node 16, 18, 20, 22 and 24, Python 3.9 through 3.13 and Java 8, 11, 17, 21 and 25. Node 24, Python 3.13 and Java 25 each served the expected HTTP 200 body three consecutive times before and after an update. |
+| Function | Passed BasicIO Node 22 deployment, Node 24 update, import, code, memory and environment changes, stable plans and cleanup. Node 24 Advanced I/O, Event, Cron and Job lifecycles also passed without invocation. |
 | Gateway and ruleset | All ten steps passed on rerun, including both imports, authenticated rules, Advanced I/O, stable plans, last-rule removal and restoration of the disabled Gateway and Function baselines. The first run rejected a completed zero-rule report with no operation counts. |
 | Managed project creation | Failed twice, including HTTP 500 on retry. No generated project appeared in the follow-up organization list. |
 

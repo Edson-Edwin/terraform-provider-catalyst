@@ -8,14 +8,16 @@ unchanged plan, then destroys the tracked object and verifies that the key is go
 ## 1. Check the provider locally
 
 Install Git, Go 1.25.8 or newer, Terraform 1.13 or newer, and Python 3.9 or newer.
-Clone the preview branch and validate the provider locally.
+Clone the signed preview's source tag and validate the provider locally.
 
 ```sh
-git clone --branch development https://github.com/Edson-Edwin/terraform-provider-catalyst.git
+git clone --branch v0.1.0-alpha.1 --single-branch https://github.com/Edson-Edwin/terraform-provider-catalyst.git
 cd terraform-provider-catalyst
 git rev-parse HEAD
 python3 scripts/try-provider.py check
 ```
+
+Git may report a detached HEAD because the checkout uses a fixed release tag. This is expected for the trial.
 
 The offline check builds the provider and validates the trial examples without
 using a Catalyst account. On Windows you can use `py -3` in place of `python3`.

@@ -17,16 +17,22 @@ This is a community provider, not an official Zoho or HashiCorp product. It is u
 - [Contributing](CONTRIBUTING.md), [release process](RELEASING.md) and [changelog](CHANGELOG.md)
 - [Support](.github/SUPPORT.md) and [security reporting](SECURITY.md)
 
-## Try the development preview
+## Try v0.1.0-alpha.1
 
-Testers can use the public source preview now. Install Go 1.25.8 or newer,
+The [GitHub prerelease](https://github.com/Edson-Edwin/terraform-provider-catalyst/releases/tag/v0.1.0-alpha.1) includes 14 platform archives and signed checksums.
+See [package verification](RELEASING.md#verify-and-publish-the-draft) and the
+[release public key](release-signing-key.asc).
+
+The launcher below builds the same tagged source locally. Install Go 1.25.8 or newer,
 Terraform 1.13 or newer and Python 3.9 or newer, then run:
 
 ```sh
-git clone --branch development https://github.com/Edson-Edwin/terraform-provider-catalyst.git
+git clone --branch v0.1.0-alpha.1 --single-branch https://github.com/Edson-Edwin/terraform-provider-catalyst.git
 cd terraform-provider-catalyst
 python3 scripts/try-provider.py check
 ```
+
+Git may report a detached HEAD because the checkout uses a fixed release tag. This is expected for the trial.
 
 This checks the build and examples without Catalyst credentials. Continue with the
 **[trial guide](examples/quickstart/README.md)** to set up your own OAuth access,

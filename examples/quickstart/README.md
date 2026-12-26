@@ -1,7 +1,7 @@
 # Trial guide for testers
 
-This community provider is under development. You can try the source checkout now;
-it is not yet published on the Terraform Registry. Use your own Catalyst account
+This guide builds the [v0.1.0-alpha.1 preview](https://github.com/Edson-Edwin/terraform-provider-catalyst/releases/tag/v0.1.0-alpha.1) from its source tag.
+Terraform Registry registration is pending. Use your own Catalyst account
 and credentials. No credentials, state or account access are provided by the
 maintainer. Project creation is experimental and is not part of this trial.
 
@@ -54,10 +54,12 @@ python3 --version
 ## 1. Download and check without account access
 
 ```sh
-git clone --branch development https://github.com/Edson-Edwin/terraform-provider-catalyst.git
+git clone --branch v0.1.0-alpha.1 --single-branch https://github.com/Edson-Edwin/terraform-provider-catalyst.git
 cd terraform-provider-catalyst
 python3 scripts/try-provider.py check
 ```
+
+Git may report a detached HEAD because the checkout uses a fixed release tag. This is expected for the trial.
 
 This builds the provider, checks the Terraform schema handshake and validates the
 two examples. It makes no Catalyst API calls. The first build may take a few minutes.
