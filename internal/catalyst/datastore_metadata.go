@@ -15,6 +15,7 @@ import (
 type DataStoreSchema struct {
 	ID      ID                `json:"table_id"`
 	Name    string            `json:"table_name"`
+	Scope   *string           `json:"table_scope,omitempty"`
 	Columns []DataStoreColumn `json:"columns"`
 }
 type DataStoreColumn struct {
@@ -26,6 +27,10 @@ type DataStoreColumn struct {
 	Unique        *bool    `json:"is_unique"`
 	SearchIndexed *bool    `json:"search_index_enabled"`
 	MaxLength     *Integer `json:"max_length"`
+	ReadOnly      *bool    `json:"is_read_only,omitempty"`
+	Category      *Integer `json:"category,omitempty"`
+	Sequence      *Integer `json:"column_sequence,omitempty"`
+	DecimalDigits *Integer `json:"decimal_digits,omitempty"`
 }
 
 func (c *Client) GetDataStoreSchema(ctx context.Context, project, table string) (*DataStoreSchema, error) {

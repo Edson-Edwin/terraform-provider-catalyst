@@ -13,8 +13,10 @@ project_id = "YOUR_EXISTING_PROJECT_ID"
 #   environments = true
 #   slate        = true
 #   auth_users   = true
+#   current_user = true
 #   datastreams  = true
 #   browser_grids = true
+#   crons         = true
 #   pipeline_id  = "YOUR_EXISTING_PIPELINE_ID"
 #   bot_id       = "YOUR_EXISTING_SMARTTRAIN_BOT_ID"
 #   import_job_id = "YOUR_EXISTING_PROJECT_IMPORT_JOB_ID"
@@ -91,6 +93,7 @@ appsail_schedule = {
 #   job_pool_id = "YOUR_EXISTING_CIRCUIT_POOL_ID"
 #   circuit_id  = "YOUR_EXISTING_CIRCUIT_ID"
 #   end_time    = 1893456000
+#   params      = { message = "preview" }
 # }
 
 # EXPERIMENTAL: use a disposable bot and a public training document you control.

@@ -20,6 +20,7 @@ func TestRegionalAuthenticationRouting(t *testing.T) {
 		{"ca", "api.catalyst.zohocloud.ca", "accounts.zohocloud.ca"},
 		{"jp", "api.catalyst.zoho.jp", "accounts.zoho.jp"},
 		{"sa", "api.catalyst.zoho.sa", "accounts.zoho.sa"},
+		{"ae", "api.catalyst.zoho.ae", "accounts.zoho.ae"},
 	} {
 		t.Run(tc.dc, func(t *testing.T) {
 			t.Parallel()
@@ -102,7 +103,7 @@ func TestOrganizationAndProductionGuardrails(t *testing.T) {
 }
 
 func TestRegionalStratusOrigins(t *testing.T) {
-	expected := map[string]string{"us": "com", "eu": "eu", "in": "in", "au": "com.au", "ca": "ca", "jp": "jp", "sa": "sa"}
+	expected := map[string]string{"us": "com", "eu": "eu", "in": "in", "au": "com.au", "ca": "ca", "jp": "jp", "sa": "sa", "ae": "ae"}
 	if len(expected) != len(regions) {
 		t.Fatal("add an independent Stratus expectation for every supported data center")
 	}

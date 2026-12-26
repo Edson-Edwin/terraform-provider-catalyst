@@ -41,6 +41,7 @@ resource "catalyst_smarttrain_material" "example" {
 
 ## Attribute Reference
 
+- `creation_pending` (Boolean) Whether the accepted material ID still awaits matching inventory confirmation. Terraform retains the identity if visibility cannot be confirmed.
 - `id` (String) Material ID as an exact numeric string.
 - `routing_scope` (Attributes) Saved data center, environment and explicit organization routing. Provider routing must match before reads, plans or mutations. Legacy state binds only after a successful refresh with the original routing. This records configuration, not authenticated caller identity. (see [below for nested schema](#nestedatt--routing_scope))
 - `status` (String) Latest training status reported by Catalyst, when available.

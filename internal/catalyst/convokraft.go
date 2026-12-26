@@ -21,6 +21,11 @@ type SmartTrainMaterial struct {
 	URL    string  `json:"url"`
 }
 
+type smartTrainMaterialIdentity struct {
+	project, bot string
+	id           ID
+}
+
 func (c *Client) smartTrainRequest(ctx context.Context, method, projectID, botID string, payload []byte) (*http.Response, error) {
 	if !ValidID(botID) {
 		return nil, errors.New("bot ID must be a positive numeric string")
@@ -59,6 +64,16 @@ func (c *Client) ListSmartTrainMaterials(ctx context.Context, projectID, botID s
 		}
 		seen[material.ID] = true
 	}
+	// A previously acknowledged registration can become visible in any subsequent
+	// inventory read, including through a different resource's refresh.
+	c.smartTrainMu.Lock()
+	for _, material := range result.Materials {
+		identity := smartTrainMaterialIdentity{projectID, botID, material.ID}
+		if source, ok := c.smartTrainPending[identity]; ok && SmartTrainURLMatches(source, material.URL) {
+			delete(c.smartTrainPending, identity)
+		}
+	}
+	c.smartTrainMu.Unlock()
 	slices.SortFunc(result.Materials, func(a, b SmartTrainMaterial) int {
 		return strings.Compare(string(a.ID), string(b.ID))
 	})
@@ -90,8 +105,8 @@ func SmartTrainURLMatches(requested, observed string) bool {
 // within this client. If Catalyst returned a fresh ID, it is retained on errors.
 func (c *Client) CreateSmartTrainMaterial(ctx context.Context, projectID, botID, url, title string) (*SmartTrainMaterial, error) {
 	select {
-	case c.deploymentWrites <- struct{}{}:
-		defer func() { <-c.deploymentWrites }()
+	case c.smartTrainWrites <- struct{}{}:
+		defer func() { <-c.smartTrainWrites }()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -104,9 +119,26 @@ func (c *Client) CreateSmartTrainMaterial(ctx context.Context, projectID, botID,
 			return nil, errors.New("a material already uses this URL; import the existing record by ID to manage it")
 		}
 	}
+	c.smartTrainMu.Lock()
+	pending := false
+	for identity, source := range c.smartTrainPending {
+		if identity.project == projectID && identity.bot == botID && (SmartTrainURLMatches(url, source) || SmartTrainURLMatches(source, url)) {
+			pending = true
+			break
+		}
+	}
+	c.smartTrainMu.Unlock()
+	if pending {
+		return nil, errors.New("creation of a material with this URL was previously acknowledged but visibility remains unconfirmed; verify the existing record before retrying")
+	}
 	created, err := c.addSmartTrainMaterial(ctx, projectID, botID, url, title)
 	if created != nil && ((created.URL != "" && !SmartTrainURLMatches(url, created.URL)) || slices.ContainsFunc(items, func(item SmartTrainMaterial) bool { return item.ID == created.ID })) {
 		return nil, errors.New("the Catalyst API returned an existing material ID or a different source URL; review the bot inventory before retrying")
+	}
+	if created != nil {
+		c.smartTrainMu.Lock()
+		c.smartTrainPending[smartTrainMaterialIdentity{projectID, botID, created.ID}] = url
+		c.smartTrainMu.Unlock()
 	}
 	if err != nil {
 		return created, err

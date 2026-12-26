@@ -3,12 +3,12 @@
 page_title: "Catalyst: catalyst_datastore_table"
 subcategory: "Data Store"
 description: |-
-  Read an existing Data Store table and column metadata. schema_json contains table_id, table_name and columns sorted by column_id (column_id, table_id, column_name, data_type, is_mandatory, is_unique, search_index_enabled and max_length). Defaults, creator profiles and row values are excluded. Requires table/column READ access. Table and column creation remain console prerequisites; this data source does not provision schemas. Denied access, null, incomplete or mismatched responses return an error. Live validation is limited to India Development.
+  Read an existing Data Store table and column metadata. schema_json contains table_id, table_name, the reported table_scope when available and columns sorted by column_id (column_id, table_id, column_name, data_type, is_mandatory, is_unique, search_index_enabled and max_length). is_read_only, category, column_sequence and decimal_digits appear when returned by Catalyst. Defaults, creator profiles and row values are excluded. Requires table/column READ access. Table and column creation remain console prerequisites; this data source does not provision schemas or report the full per-role permission matrix. Denied access, null, incomplete or mismatched responses return an error. Live validation is limited to India Development.
 ---
 
 # Data Source: catalyst_datastore_table
 
-Read an existing Data Store table and column metadata. schema_json contains table_id, table_name and columns sorted by column_id (column_id, table_id, column_name, data_type, is_mandatory, is_unique, search_index_enabled and max_length). Defaults, creator profiles and row values are excluded. Requires table/column READ access. Table and column creation remain console prerequisites; this data source does not provision schemas. Denied access, null, incomplete or mismatched responses return an error. Live validation is limited to India Development.
+Read an existing Data Store table and column metadata. schema_json contains table_id, table_name, the reported table_scope when available and columns sorted by column_id (column_id, table_id, column_name, data_type, is_mandatory, is_unique, search_index_enabled and max_length). is_read_only, category, column_sequence and decimal_digits appear when returned by Catalyst. Defaults, creator profiles and row values are excluded. Requires table/column READ access. Table and column creation remain console prerequisites; this data source does not provision schemas or report the full per-role permission matrix. Denied access, null, incomplete or mismatched responses return an error. Live validation is limited to India Development.
 
 -> **Note:** This data source reads existing infrastructure. It does not create
 or modify the service. Select the matching project, data center and environment.

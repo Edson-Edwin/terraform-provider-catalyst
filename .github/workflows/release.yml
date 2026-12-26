@@ -17,6 +17,9 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  EXPECTED_FINGERPRINT: "3674046BAE61DBB29FDF8BD42A15CFFF4B1D80DE"
+
 jobs:
   source:
     name: Require release source from main
@@ -37,7 +40,25 @@ jobs:
     permissions:
       contents: read
 
+  # A local signer can publish only after the same tagged-source and full checks.
+  local-signing:
+    if: vars.CATALYST_RELEASE_SIGNING == 'local'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify public signing identity
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.-]+)?$ ]]
+          fingerprint="$(gpg --batch --show-keys --with-colons release-signing-key.asc | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test "$fingerprint" = "${{ env.EXPECTED_FINGERPRINT }}"
+          echo "Full checks passed. Sign this exact tag locally and verify the downloaded draft before publication." >> "$GITHUB_STEP_SUMMARY"
+
   goreleaser:
+    if: vars.CATALYST_RELEASE_SIGNING != 'local'
     needs: checks
     permissions:
       contents: write
@@ -69,6 +90,10 @@ jobs:
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
+      - name: Require the expected release identity
+        env:
+          IMPORTED_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+        run: test "$IMPORTED_FINGERPRINT" = "$EXPECTED_FINGERPRINT"
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -86,9 +111,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
-          SIGNER_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
         run: |
           artifacts="$(mktemp -d)"
           trap 'rm -rf "$artifacts"' EXIT
           gh release download "$RELEASE_TAG" --dir "$artifacts"
-          go run ./internal/cmd/provider-tools verify-release -version "${RELEASE_TAG#v}" -signer-fingerprint "$SIGNER_FINGERPRINT" "$artifacts"
+          unset GH_TOKEN
+          go run ./internal/cmd/provider-tools verify-release -version "${RELEASE_TAG#v}" -signer-fingerprint "$EXPECTED_FINGERPRINT" "$artifacts"

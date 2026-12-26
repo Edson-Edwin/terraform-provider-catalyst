@@ -57,9 +57,16 @@ func isolatedEnv(config string) []string {
 	result := []string{}
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
-		if !strings.HasPrefix(key, "TF_") && !strings.HasPrefix(key, "CATALYST_") && key != "CHECKPOINT_DISABLE" {
-			result = append(result, value)
+		key = strings.ToUpper(key)
+		if strings.HasPrefix(key, "TF_") || strings.HasPrefix(key, "CATALYST_") {
+			continue
 		}
+		switch key {
+		case "CHECKPOINT_DISABLE", "ZC_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+			"GPG_PRIVATE_KEY", "PASSPHRASE", "SIGNING_KEY", "SIGNING_PASSPHRASE":
+			continue
+		}
+		result = append(result, value)
 	}
 	return append(result, "TF_CLI_CONFIG_FILE="+config, "CHECKPOINT_DISABLE=1", "TF_IN_AUTOMATION=1")
 }
@@ -208,23 +215,39 @@ func (t *Tools) VerifyRegistry(ctx context.Context, version string) error {
 	defer os.RemoveAll(root)
 	return t.install(ctx, root, version, "", true)
 }
-func (t *Tools) StageSnapshot(dir string) error {
-	raw, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
+
+// VerifySnapshot checks the unsigned local output of GoReleaser's snapshot mode.
+func (t *Tools) VerifySnapshot(ctx context.Context, dir string) error {
+	version, err := t.stageSnapshot(dir)
 	if err != nil {
 		return err
+	}
+	return t.verifyArtifacts(ctx, dir, version)
+}
+
+func (t *Tools) stageSnapshot(dir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
+	if err != nil {
+		return "", err
 	}
 	var metadata struct {
 		Project string `json:"project_name"`
 		Version string `json:"version"`
 	}
-	if json.Unmarshal(raw, &metadata) != nil || metadata.Project != "terraform-provider-catalyst" || !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9a-f]+$`).MatchString(metadata.Version) {
-		return errors.New("manifest staging is allowed only for local snapshots")
+	// GoReleaser appends the suffix to the entire tag, including any prerelease.
+	if json.Unmarshal(raw, &metadata) != nil || metadata.Project != "terraform-provider-catalyst" {
+		return "", errors.New("invalid local snapshot metadata")
 	}
-	raw, err = os.ReadFile(filepath.Join(t.Root, "terraform-registry-manifest.json"))
-	if err != nil {
-		return err
+	match := regexp.MustCompile(`^(.+)-dev\.[0-9a-f]+$`).FindStringSubmatch(metadata.Version)
+	if match == nil || !exactVersion.MatchString(match[1]) {
+		return "", errors.New("manifest staging is allowed only for local snapshots")
 	}
-	return os.WriteFile(filepath.Join(dir, "terraform-provider-catalyst_"+metadata.Version+"_manifest.json"), raw, 0600)
+	source := filepath.Join(t.Root, "terraform-registry-manifest.json")
+	target := filepath.Join(dir, "terraform-provider-catalyst_"+metadata.Version+"_manifest.json")
+	if err := copyFile(source, target); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	return metadata.Version, nil
 }
 func (t *Tools) VerifySignature(ctx context.Context, dir, fingerprint string) error {
 	fingerprint = strings.ToUpper(fingerprint)
@@ -268,11 +291,16 @@ func copyFile(source, target string) error {
 	return closeErr
 }
 func (t *Tools) VerifyRelease(ctx context.Context, dir, expectedVersion, fingerprint string) error {
-	if fingerprint != "" {
-		if err := t.VerifySignature(ctx, dir, fingerprint); err != nil {
-			return err
-		}
+	if !exactVersion.MatchString(expectedVersion) {
+		return errors.New("provide the exact lowercase release version without v")
 	}
+	if err := t.VerifySignature(ctx, dir, fingerprint); err != nil {
+		return err
+	}
+	return t.verifyArtifacts(ctx, dir, expectedVersion)
+}
+
+func (t *Tools) verifyArtifacts(ctx context.Context, dir, expectedVersion string) error {
 	sums, err := filepath.Glob(filepath.Join(dir, "*_SHA256SUMS"))
 	if err != nil || len(sums) != 1 {
 		return errors.New("expected one checksum file")
@@ -363,7 +391,7 @@ func (t *Tools) VerifyRelease(ctx context.Context, dir, expectedVersion, fingerp
 	if err != nil || len(archives) != zipCount {
 		return errors.New("an archive is missing from the checksum file")
 	}
-	if expectedVersion != "" && version != expectedVersion {
+	if version != expectedVersion {
 		return errors.New("release version does not match requested version")
 	}
 	prefix := "terraform-provider-catalyst_" + version

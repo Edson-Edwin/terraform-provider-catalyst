@@ -23,7 +23,7 @@ func regionalFixtureEnvironment() map[string]string {
 		"CATALYST_TEST_ALLOW_REGIONAL_STRATUS_WRITES": "1",
 	}
 	hash := sha256.Sum256([]byte("known fixture"))
-	for _, dc := range []string{"us", "eu", "in", "au", "ca", "jp", "sa"} {
+	for _, dc := range []string{"us", "eu", "in", "au", "ca", "jp", "sa", "ae"} {
 		for _, environment := range []string{"DEVELOPMENT", "PRODUCTION"} {
 			prefix := "CATALYST_TEST_" + strings.ToUpper(dc) + "_" + environment + "_"
 			for key, value := range map[string]string{
@@ -42,8 +42,8 @@ func regionalFixtureEnvironment() map[string]string {
 func TestRegionalFixtureMatrixValidation(t *testing.T) {
 	base := regionalFixtureEnvironment()
 	fixtures, err := loadRegionalFixtures(func(k string) string { return base[k] }, regionalStratusWrite)
-	if err != nil || len(fixtures) != 28 {
-		t.Fatalf("expected seven regions, two environments and two auth modes: %v", err)
+	if err != nil || len(fixtures) != 32 {
+		t.Fatalf("expected eight regions, two environments and two auth modes: %v", err)
 	}
 	seen := map[string]bool{}
 	for _, f := range fixtures {

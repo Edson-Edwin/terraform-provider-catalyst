@@ -15,6 +15,7 @@ permissions or provision Connections. Those configurations remain prerequisites.
 
 | Type | Purpose | Verification |
 | --- | --- | --- |
+| `data.catalyst_current_user` | Check the application user associated with the current credentials when available | A successful response may have no associated user. Require an exact user ID with a postcondition when identity is mandatory. |
 | `data.catalyst_auth_user` | Read assigned role, account type and status | Offline API/Terraform tests; live fixture pending |
 | `catalyst_auth_user_role` | Assign an existing user to an existing role | Offline lifecycle/import/drift/recovery/destroy tests; live writes pending |
 

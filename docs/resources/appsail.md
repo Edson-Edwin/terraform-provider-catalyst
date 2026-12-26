@@ -58,6 +58,7 @@ resource "catalyst_appsail" "example" {
 
 ## Attribute Reference
 
+- `deployment_verified` (Boolean) Whether the saved deployment configuration and archive hash have been verified. A partial deployment or legacy state requires fresh confirmation. This does not indicate application runtime health.
 - `id` (String) AppSail ID as a precision-preserving string.
 - `routing_scope` (Attributes) Saved data center, environment and explicit organization routing. Provider routing must match before reads, plans or mutations. Legacy state binds only after a successful refresh with the original routing. This records configuration, not authenticated caller identity. (see [below for nested schema](#nestedatt--routing_scope))
 - `url` (String) AppSail HTTPS endpoint reported by Catalyst. Its presence does not prove runtime health.

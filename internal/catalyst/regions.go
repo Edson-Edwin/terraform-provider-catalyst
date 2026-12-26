@@ -22,6 +22,7 @@ var regions = map[string]regionalEndpoints{
 	"ca": {api: "https://api.catalyst.zohocloud.ca", accounts: "https://accounts.zohocloud.ca", stratusSuffix: "ca"},
 	"jp": {api: "https://api.catalyst.zoho.jp", accounts: "https://accounts.zoho.jp", stratusSuffix: "jp"},
 	"sa": {api: "https://api.catalyst.zoho.sa", accounts: "https://accounts.zoho.sa", stratusSuffix: "sa"},
+	"ae": {api: "https://api.catalyst.zoho.ae", accounts: "https://accounts.zoho.ae", stratusSuffix: "ae"},
 }
 
 // Validate before applying defaults: a residency policy must never approve an

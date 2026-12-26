@@ -30,7 +30,7 @@ credentials, debug logs or local build artifacts as source.
 1. Obtain successful main-branch checks for the intended commit. Use the manual Full verification workflow on `main` to inspect the complete compatibility/package suite before tagging; it runs again as a required release gate.
 2. Review tracked files and history before making the intended source repository public. Keep account credentials and state private.
 3. Enable and test private vulnerability reporting, or publish a working private reporting contact.
-4. Create or select the maintainer's release-signing key. Store its private key as `GPG_PRIVATE_KEY` and its passphrase as `PASSPHRASE` in GitHub Actions secrets. Keep a secure backup and a revocation plan. Register the public key with the Terraform Registry. Do not place the private key in this repository.
+4. Confirm the signing fingerprint against the maintainer's trusted copy and register the [public key](release-signing-key.asc) with the Terraform Registry. Keep the private key, passphrase and recovery information outside the source tree. This repository supports local signing and hosted signing. Choose the signing mode before tagging.
 5. Verify the documented resource lifecycle with an isolated Development project. Report the tested region and any untested behavior in the release notes.
 6. Run `make check`, `make lint`, `make generate` and `make release-check`. Review and include generated-document changes. Confirm dependency files and documentation remain unchanged after checks.
 
@@ -45,12 +45,39 @@ contained in `main`, then calls the shared test workflow with `full: true`,
 including lint, dependency checks, generated-document checks, Terraform 1.13–1.16
 tests, native Windows/macOS tests and unsigned package verification. These full
 checks bypass the fast workflow's changed-file skips and test-result cache. The
-signing job runs only after all those jobs succeed. It then verifies required
+hosted signing job runs only after all those jobs succeed. It then verifies required
 inputs and creates a **draft** GitHub release with signed checksums. The workflow
 verifies the checksum signature after uploading the draft; a draft is not a public
 announcement.
 
 The build uses the tagged source without running `go mod tidy` to rewrite dependencies. `go mod tidy -diff` checks both modules, and release builds use read-only dependency resolution. Actions use fixed commit SHAs.
+
+## Signing modes
+
+Set the GitHub Actions repository variable `CATALYST_RELEASE_SIGNING` to
+`local` when the maintainer holds the signing key locally. The Release workflow
+then verifies the public key against the pinned fingerprint after the full
+tag checks. Wait for the exact tagged commit to pass. From a clean checkout
+of that tag, use the pinned GoReleaser version and the verified local key.
+
+```sh
+export GPG_FINGERPRINT=3674046BAE61DBB29FDF8BD42A15CFFF4B1D80DE
+goreleaser release --clean --skip=publish --parallelism 2
+```
+
+Make the signing key available to GnuPG before the build. Stage a copy of
+`terraform-registry-manifest.json` under the exact versioned name in the
+checksum file alongside the archives, checksums and detached signature.
+Run the signed verifier below on these files before creating a GitHub draft.
+Upload only those verified files. Repeat the verification on the downloaded draft.
+
+Hosted signing is available when local mode is unset. It requires the
+repository's `GPG_PRIVATE_KEY` and `PASSPHRASE` Actions secrets. The workflow
+checks the imported identity against the pinned fingerprint before signing.
+The `signing_secret_names` preflight check measures hosted signing only.
+For local signing, require a successful signature verification with the trusted
+fingerprint before publication. During rotation, update the Registry public
+key, the public key file and the workflow pin together.
 
 ## Verify and publish the draft
 
@@ -92,6 +119,6 @@ go run ./internal/cmd/provider-tools verify-registry 0.1.0-alpha.1
 
 Use the actual published version. This creates a fresh temporary Terraform directory with only direct Registry installation, strips inherited Terraform overrides/caches and Catalyst credentials, initializes the exact version, checks the lock file and validates the expected schema. It creates no cloud resources. No successful public installation is claimed until that check runs against a real release.
 
-Optional read-only account preflight is available as `go run ./internal/cmd/provider-tools release-readiness`. It reports local changes, repository visibility, signing-secret names, private reporting and exact-HEAD hosted tests. Do not run it when intentionally deferring hosted checks. It cannot prove secret contents, signing-key ownership, Registry publication, or service coverage.
+Optional read-only account preflight is available as `go run ./internal/cmd/provider-tools release-readiness`. It reports local changes, repository visibility, the local public key against the workflow fingerprint or hosted signing secret names, private reporting and exact-HEAD hosted tests. Do not run it when intentionally deferring hosted checks. It cannot prove secret contents, signing-key ownership, Registry publication, or service coverage.
 
-No new production signing key has been created in this task. Do not use the disposable local test key for a real release. Production key ownership, backups/revocation and Registry registration are maintainer-controlled steps.
+Use a dedicated release key. Maintain its backup and revocation certificate independently of the repository.

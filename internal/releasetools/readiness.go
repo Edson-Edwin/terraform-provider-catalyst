@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,6 +20,7 @@ type Gate struct {
 }
 type WorkflowRun struct {
 	Head       string `json:"head_sha"`
+	HeadBranch string `json:"head_branch"`
 	Path       string `json:"path"`
 	Event      string `json:"event"`
 	Status     string `json:"status"`
@@ -27,25 +30,99 @@ type WorkflowRun struct {
 }
 
 func EvaluateReadiness(public bool, head string, dirty bool, runs []WorkflowRun, secrets []string, security bool) []Gate {
+	return evaluateReadiness(public, head, dirty, runs, hostedSigning(secrets), security)
+}
+
+func evaluateReadiness(public bool, head string, dirty bool, runs []WorkflowRun, signing Gate, security bool) []Gate {
 	var latest *WorkflowRun
 	for i := range runs {
 		r := &runs[i]
-		if r.Head != head || r.Path != ".github/workflows/test.yml" || r.Event != "push" {
+		if r.Head != head || r.HeadBranch != "main" || r.Path != ".github/workflows/test.yml" || r.Event != "push" {
 			continue
 		}
 		if latest == nil || r.Number > latest.Number || (r.Number == latest.Number && r.Attempt > latest.Attempt) {
 			latest = r
 		}
 	}
-	names := map[string]bool{}
-	for _, name := range secrets {
-		names[name] = true
-	}
 	cleanDetail := "Working tree is clean."
 	if dirty {
 		cleanDetail = "Commit the reviewed changes before tagging."
 	}
-	return []Gate{{"clean_source", !dirty, cleanDetail}, {"public_repository", public, "Terraform Registry requires a public source repository."}, {"ci_for_head", latest != nil && latest.Status == "completed" && latest.Conclusion == "success", "Require successful main-branch push checks for the exact local HEAD. Full Terraform/platform/package checks run again before release signing."}, {"signing_secret_names", names["GPG_PRIVATE_KEY"] && names["PASSPHRASE"], "Checks repository secret names only; contents and signing identity require separate verification."}, {"private_security_reporting", security, "Enable private vulnerability reporting or verify an alternative private contact."}}
+	return []Gate{
+		{"clean_source", !dirty, cleanDetail},
+		{"public_repository", public, "Terraform Registry requires a public source repository."},
+		{"ci_for_head", latest != nil && latest.Status == "completed" && latest.Conclusion == "success", "Require successful main-branch push checks for the exact local HEAD. Full Terraform/platform/package checks run again before release signing."},
+		signing,
+		{"private_security_reporting", security, "Enable private vulnerability reporting or verify an alternative private contact."},
+	}
+}
+
+func hostedSigning(names []string) Gate {
+	return Gate{"signing_secret_names", slices.Contains(names, "GPG_PRIVATE_KEY") && slices.Contains(names, "PASSPHRASE"), "Checks hosted secret names only. Verify the signed draft separately."}
+}
+
+func signingReadiness(root, repo string, command func(string, ...string) ([]byte, error)) Gate {
+	const selector = "CATALYST_RELEASE_SIGNING"
+	unavailable := Gate{"signing_mode", false, "Unable to establish the repository signing mode."}
+	// Read names first to distinguish an unset selector from a denied request.
+	var names []struct{ Name string }
+	raw, err := command("gh", "variable", "list", "--repo", repo, "--json", "name")
+	if err != nil || json.Unmarshal(raw, &names) != nil || names == nil {
+		return unavailable
+	}
+	for _, variable := range names {
+		if variable.Name == "" {
+			return unavailable
+		}
+		if variable.Name != selector {
+			continue
+		}
+		raw, err = command("gh", "variable", "get", selector, "--repo", repo, "--json", "value")
+		var mode struct{ Value string }
+		if err != nil || json.Unmarshal(raw, &mode) != nil || mode.Value != "local" {
+			return unavailable
+		}
+		workflow, readErr := os.ReadFile(filepath.Join(root, ".github", "workflows", "release.yml"))
+		keys, keyErr := command("gpg", "--batch", "--show-keys", "--with-colons", "release-signing-key.asc")
+		return Gate{"local_signing_public_key", readErr == nil && keyErr == nil && matchesSigningPin(workflow, keys), "The single public key must match the workflow fingerprint. Check ownership and verify the signed draft separately."}
+	}
+	raw, err = command("gh", "secret", "list", "--repo", repo, "--json", "name")
+	if err != nil || json.Unmarshal(raw, &names) != nil || names == nil {
+		return Gate{"signing_secret_names", false, "Hosted signing secret names could not be verified."}
+	}
+	var secrets []string
+	for _, s := range names {
+		secrets = append(secrets, s.Name)
+	}
+	return hostedSigning(secrets)
+}
+
+func matchesSigningPin(workflow, keys []byte) bool {
+	pins := regexp.MustCompile(`(?m)^  EXPECTED_FINGERPRINT: "([0-9A-F]{40}|[0-9A-F]{64})"\r?$`).FindAllSubmatch(workflow, -1)
+	if len(pins) != 1 {
+		return false
+	}
+	// GnuPG prints each primary fingerprint immediately after its pub record.
+	found, primary := false, false
+	for line := range strings.SplitSeq(string(keys), "\n") {
+		fields := strings.Split(line, ":")
+		if primary {
+			if len(fields) < 10 || fields[0] != "fpr" || fields[9] != string(pins[0][1]) {
+				return false
+			}
+			found, primary = true, false
+		}
+		switch fields[0] {
+		case "sec", "ssb":
+			return false
+		case "pub":
+			if found {
+				return false
+			}
+			primary = true
+		}
+	}
+	return found
 }
 
 type ReadinessReport struct {
@@ -95,18 +172,7 @@ func (t *Tools) Readiness(ctx context.Context, repo string) (*ReadinessReport, e
 		return nil, errors.New("invalid workflow response")
 	}
 	unknown := map[string]bool{}
-	secretNames := []string{}
-	raw, err = command("gh", "secret", "list", "--repo", repo, "--json", "name")
-	var secrets []struct {
-		Name string `json:"name"`
-	}
-	if err != nil || json.Unmarshal(raw, &secrets) != nil {
-		unknown["signing_secret_names"] = true
-	} else {
-		for _, s := range secrets {
-			secretNames = append(secretNames, s.Name)
-		}
-	}
+	signing := signingReadiness(t.Root, repo, command)
 	raw, err = command("gh", "api", "repos/"+repo+"/private-vulnerability-reporting")
 	var security struct {
 		Enabled bool `json:"enabled"`
@@ -114,7 +180,7 @@ func (t *Tools) Readiness(ctx context.Context, repo string) (*ReadinessReport, e
 	if err != nil || json.Unmarshal(raw, &security) != nil {
 		unknown["private_security_reporting"] = true
 	}
-	checks := EvaluateReadiness(remote.Visibility == "public", headString, strings.TrimSpace(string(dirty)) != "", runs.Runs, secretNames, security.Enabled)
+	checks := evaluateReadiness(remote.Visibility == "public", headString, strings.TrimSpace(string(dirty)) != "", runs.Runs, signing, security.Enabled)
 	passed := true
 	for i := range checks {
 		if unknown[checks[i].Name] {

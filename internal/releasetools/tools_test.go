@@ -82,6 +82,22 @@ func releaseFixture(t *testing.T, dir, version string) {
 	writeFixture(t, filepath.Join(dir, "terraform-provider-catalyst_"+version+"_manifest.json"), []byte(`{"version":1,"metadata":{"protocol_versions":["6.0"]}}`))
 	writeSums(t, dir, version)
 }
+func TestReleaseRequiresVersionAndSigner(t *testing.T) {
+	tool, dir := fixtureTools(t)
+	releaseFixture(t, dir, "1.0.0")
+	writeFixture(t, filepath.Join(dir, "terraform-provider-catalyst_1.0.0_SHA256SUMS.sig"), []byte("fixture"))
+	for _, tc := range []struct{ version, signer string }{
+		{"1.0.0", ""},
+		{"1.0.0", "ABC123"},
+		{"", strings.Repeat("A", 40)},
+		{"v1.0.0", strings.Repeat("A", 40)},
+	} {
+		if err := tool.VerifyRelease(t.Context(), dir, tc.version, tc.signer); err == nil {
+			t.Fatal("release accepted without a pinned version and full fingerprint")
+		}
+	}
+}
+
 func TestReleaseRejectsBeforeExecution(t *testing.T) {
 	for _, scenario := range []string{"mixed_versions", "wrong_version", "corrupt_artifact", "unsupported_manifest", "uppercase_prerelease", "unsafe_checksum_path", "missing_platform", "unchecksummed_archive"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -91,7 +107,7 @@ func TestReleaseRejectsBeforeExecution(t *testing.T) {
 				version = "1.0.0-ALPHA"
 			}
 			releaseFixture(t, dir, version)
-			expected := ""
+			expected := version
 			switch scenario {
 			case "mixed_versions":
 				if err := os.Rename(filepath.Join(dir, "terraform-provider-catalyst_1.0.0_linux_arm.zip"), filepath.Join(dir, "terraform-provider-catalyst_1.0.1_linux_arm.zip")); err != nil {
@@ -115,7 +131,7 @@ func TestReleaseRejectsBeforeExecution(t *testing.T) {
 			case "unchecksummed_archive":
 				writeFixture(t, filepath.Join(dir, "unlisted.zip"), []byte("fixture"))
 			}
-			if err := tool.VerifyRelease(t.Context(), dir, expected, ""); err == nil {
+			if err := tool.verifyArtifacts(t.Context(), dir, expected); err == nil {
 				t.Fatal("invalid release accepted")
 			}
 		})
@@ -129,9 +145,17 @@ func TestReleaseUsesOnlyFilesystemMirror(t *testing.T) {
 	releaseFixture(t, dir, "1.0.0")
 	t.Setenv("TF_CLI_ARGS", "-invalid")
 	t.Setenv("CATALYST_ACCESS_TOKEN", "test-secret")
+	fingerprint := strings.Repeat("A", 40)
+	writeFixture(t, filepath.Join(dir, "terraform-provider-catalyst_1.0.0_SHA256SUMS.sig"), []byte("fixture"))
 	calls := 0
 	tool.Run = func(ctx context.Context, root string, env []string, name string, args ...string) ([]byte, error) {
 		calls++
+		if calls == 1 {
+			if name != "gpg" {
+				t.Fatal("signature must be verified first")
+			}
+			return []byte("[GNUPG:] VALIDSIG " + fingerprint), nil
+		}
 		config, err := os.ReadFile(filepath.Join(root, "terraform.rc"))
 		if err != nil {
 			t.Fatal(err)
@@ -153,11 +177,11 @@ func TestReleaseUsesOnlyFilesystemMirror(t *testing.T) {
 		}
 		return schemaFixture(), nil
 	}
-	if err := tool.VerifyRelease(t.Context(), dir, "1.0.0", ""); err != nil {
+	if err := tool.VerifyRelease(t.Context(), dir, "1.0.0", fingerprint); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 {
-		t.Fatal("expected init and schema handshake")
+	if calls != 3 {
+		t.Fatal("expected signature verification, init and schema handshake")
 	}
 }
 func TestRegistryRejectsNonExactVersions(t *testing.T) {
@@ -170,7 +194,7 @@ func TestRegistryRejectsNonExactVersions(t *testing.T) {
 }
 func TestRegistryUsesOnlyDirectInstall(t *testing.T) {
 	tool, _ := fixtureTools(t)
-	for _, key := range []string{"TF_REATTACH_PROVIDERS", "CATALYST_ACCESS_TOKEN", "TF_PLUGIN_CACHE_DIR", "TF_DATA_DIR", "TF_CLI_ARGS"} {
+	for _, key := range []string{"TF_REATTACH_PROVIDERS", "CATALYST_ACCESS_TOKEN", "TF_PLUGIN_CACHE_DIR", "TF_DATA_DIR", "TF_CLI_ARGS", "GH_TOKEN", "GITHUB_TOKEN", "GPG_PRIVATE_KEY", "PASSPHRASE", "SIGNING_KEY", "SIGNING_PASSPHRASE"} {
 		t.Setenv(key, "injected")
 	}
 	calls := 0
@@ -246,7 +270,7 @@ func TestSignatureFailureStopsBeforeArtifactLaunch(t *testing.T) {
 		}
 		return []byte("[GNUPG:] VALIDSIG " + strings.Repeat("B", 40)), nil
 	}
-	if err := tool.VerifyRelease(t.Context(), dir, "", strings.Repeat("A", 40)); err == nil || calls != 1 {
+	if err := tool.VerifyRelease(t.Context(), dir, "1.0.0", strings.Repeat("A", 40)); err == nil || calls != 1 {
 		t.Fatal("signature gate bypassed")
 	}
 }
@@ -263,16 +287,51 @@ func TestCoverageReportsCountsWithoutFullCoverageClaim(t *testing.T) {
 func TestSnapshotStagingRestrictedToSnapshots(t *testing.T) {
 	tool, dir := fixtureTools(t)
 	writeFixture(t, filepath.Join(tool.Root, "terraform-registry-manifest.json"), []byte(`{"version":1}`))
-	for _, version := range []string{"1.0.0", "../bad", "1.0.0-dev.abc123"} {
+	for _, version := range []string{"1.0.0", "../bad", "1.0.0-dev.abc123", "0.1.0-alpha.1-dev.abc123", "0.1.0-ALPHA-dev.abc123", "1.0.0-dev.xyz"} {
 		raw, err := json.Marshal(map[string]string{"project_name": "terraform-provider-catalyst", "version": version})
 		if err != nil {
 			t.Fatal(err)
 		}
 		writeFixture(t, filepath.Join(dir, "metadata.json"), raw)
-		err = tool.StageSnapshot(dir)
-		if (err == nil) != (version == "1.0.0-dev.abc123") {
+		_, err = tool.stageSnapshot(dir)
+		if (err == nil) != (version == "1.0.0-dev.abc123" || version == "0.1.0-alpha.1-dev.abc123") {
 			t.Fatal("non-snapshot manifest staging accepted")
 		}
+	}
+}
+
+func TestSnapshotRequiresMatchingArtifacts(t *testing.T) {
+	const snapshot = "0.1.0-alpha.1-dev.abc123"
+	for _, version := range []string{snapshot, "0.1.0-alpha.1", "0.1.0-alpha.1-dev.abc456"} {
+		t.Run(version, func(t *testing.T) {
+			tool, dir := fixtureTools(t)
+			releaseFixture(t, dir, version)
+			manifest := "terraform-provider-catalyst_" + version + "_manifest.json"
+			if err := os.Rename(filepath.Join(dir, manifest), filepath.Join(tool.Root, "terraform-registry-manifest.json")); err != nil {
+				t.Fatal(err)
+			}
+			writeFixture(t, filepath.Join(dir, "metadata.json"), []byte(`{"project_name":"terraform-provider-catalyst","version":"`+snapshot+`"}`))
+			if version != snapshot {
+				if err := copyFile(filepath.Join(tool.Root, "terraform-registry-manifest.json"), filepath.Join(dir, manifest)); err != nil {
+					t.Fatal(err)
+				}
+				if err := tool.VerifySnapshot(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "version does not match") {
+					t.Fatalf("mismatched version check: %v", err)
+				}
+				return
+			}
+			calls := 0
+			tool.Run = func(_ context.Context, _ string, _ []string, name string, _ ...string) ([]byte, error) {
+				if name != "terraform" {
+					t.Fatalf("unexpected snapshot command %s", name)
+				}
+				calls++
+				return schemaFixture(), nil
+			}
+			if err := tool.VerifySnapshot(t.Context(), dir); err != nil || calls != 2 {
+				t.Fatalf("snapshot installation: calls=%d, err=%v", calls, err)
+			}
+		})
 	}
 }
 

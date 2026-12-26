@@ -159,13 +159,68 @@ func TestGatewayCancellationAndPolicyValidation(t *testing.T) {
 }
 
 func TestGatewayRejectsIncompleteMigrationReports(t *testing.T) {
-	for _, data := range []string{`{"state":4}`, `{"state":4,"create":{}}`, `{"state":4,"create":{"success_count":1}}`, `{"state":4,"create":{"success_count":0,"fail_count":-1}}`, `{"state":4,"create":{"success_count":1,"fail_count":0}}`} {
+	for _, data := range []string{`{"state":4,"total":0}`, `{"state":4}`, `{"state":4,"create":{}}`, `{"state":4,"create":{"success_count":1}}`, `{"state":4,"create":{"success_count":0,"fail_count":-1}}`, `{"state":4,"create":{"success_count":1,"fail_count":0}}`} {
 		c := testClient(t, Config{AccessToken: "test"}, func(w http.ResponseWriter, r *http.Request) {
 			writeResponse(t, w, `{"status":"success","data":`+data+`}`)
 		})
-		err := c.gatewayJobSucceeded(t.Context(), "/baas/v1/project/123/api-gateway")
+		err := c.gatewayJobSucceeded(t.Context(), "/baas/v1/project/123/api-gateway", false)
 		if (err == nil) != (data == `{"state":4,"create":{"success_count":1,"fail_count":0}}`) {
 			t.Fatal("incomplete job metadata accepted")
 		}
+	}
+}
+
+func TestGatewayClearLastRule(t *testing.T) {
+	for _, tc := range []struct {
+		name, report string
+		success      bool
+	}{
+		{"empty", `{"state":4,"total":0}`, true},
+		{"missing_total", `{"state":4}`, false},
+		{"nonempty", `{"state":4,"total":1}`, false},
+		{"failed", `{"state":4,"total":0,"delete":{"success_count":0,"fail_count":1}}`, false},
+		{"incomplete", `{"state":4,"total":0,"delete":{}}`, false},
+		{"pending", `{"state":2,"total":0}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writes, status, reads := 0, 0, 0
+			c := testClient(t, Config{AccessToken: "test"}, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == "PUT":
+					writes++
+					writeResponse(t, w, `{"status":"success","data":"scheduled"}`)
+				case strings.HasSuffix(r.URL.Path, "/schedule"):
+					writeResponse(t, w, `{"status":"success","data":`+tc.report+`}`)
+				case strings.HasSuffix(r.URL.Path, "/api"):
+					items := []GatewayRule{}
+					if writes == 0 || reads == 1 {
+						items = append(items, testGatewayRule())
+					}
+					if writes > 0 {
+						reads++
+					}
+					raw, err := json.Marshal(items)
+					if err != nil {
+						t.Error(err)
+					}
+					writeResponse(t, w, `{"status":"success","data":`+string(raw)+`}`)
+				default:
+					if writes > 0 {
+						status++
+					}
+					writeResponse(t, w, fmt.Sprintf(`{"status":"success","data":{"status":true,"scheduled":%v}}`, status == 1))
+				}
+			})
+			c.wait = func(ctx context.Context, _ time.Duration) error {
+				if status > 8 {
+					return errors.New("too many polls")
+				}
+				return ctx.Err()
+			}
+			err := c.SubmitGatewayRules(t.Context(), "456", []GatewayRule{}, false, nil)
+			if (err == nil) != tc.success || writes != 1 || (tc.success && reads != 5) {
+				t.Fatalf("clear last rule: writes=%d reads=%d error=%v", writes, reads, err)
+			}
+		})
 	}
 }

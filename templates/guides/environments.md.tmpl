@@ -89,4 +89,4 @@ verified supported Catalyst contracts. They are not implemented by a routing hea
 or by changing a rating. See the
 [verification evidence](https://github.com/Edson-Edwin/terraform-provider-catalyst/blob/main/API_COVERAGE.md)
 for recorded live results and limits. Dedicated Production fixtures remain pending;
-no successful all-seven-region authenticated gate or Production lifecycle is claimed.
+no successful all-eight-region authenticated gate or Production lifecycle is claimed.

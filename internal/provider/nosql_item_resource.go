@@ -6,7 +6,6 @@ import (
 	"errors"
 
 	"github.com/Edson-Edwin/terraform-provider-catalyst/internal/catalyst"
-	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -18,12 +17,12 @@ import (
 
 type NoSQLItemResource struct{ client *catalyst.Client }
 type noSQLItemModel struct {
-	RoutingScope types.Object         `tfsdk:"routing_scope"`
-	ID           types.String         `tfsdk:"id"`
-	ProjectID    types.String         `tfsdk:"project_id"`
-	TableID      types.String         `tfsdk:"table_id"`
-	Keys         jsontypes.Normalized `tfsdk:"keys_json"`
-	Item         jsontypes.Normalized `tfsdk:"item_json"`
+	RoutingScope types.Object       `tfsdk:"routing_scope"`
+	ID           types.String       `tfsdk:"id"`
+	ProjectID    types.String       `tfsdk:"project_id"`
+	TableID      types.String       `tfsdk:"table_id"`
+	Keys         sensitiveJSONValue `tfsdk:"keys_json"`
+	Item         sensitiveJSONValue `tfsdk:"item_json"`
 }
 
 var _ resource.ResourceWithConfigure = &NoSQLItemResource{}
@@ -40,8 +39,8 @@ func (r *NoSQLItemResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 		"id":         schema.StringAttribute{Computed: true, Sensitive: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, MarkdownDescription: "Composite identity containing base64url-encoded primary keys. Encoding is not encryption; secure Terraform state."},
 		"project_id": schema.StringAttribute{Required: true, PlanModifiers: replace, MarkdownDescription: "Existing project ID."},
 		"table_id":   schema.StringAttribute{Required: true, PlanModifiers: replace, MarkdownDescription: "Existing ONLINE NoSQL table ID."},
-		"keys_json":  schema.StringAttribute{Required: true, Sensitive: true, CustomType: jsontypes.NormalizedType{}, PlanModifiers: replace, MarkdownDescription: "Typed JSON object containing exactly the table partition key and optional sort key. Values must match item_json."},
-		"item_json":  schema.StringAttribute{Required: true, Sensitive: true, CustomType: jsontypes.NormalizedType{}, MarkdownDescription: "Complete desired typed JSON item, including primary keys. Attributes removed from configuration are removed remotely. Keep application-owned records outside this resource."},
+		"keys_json":  schema.StringAttribute{Required: true, Sensitive: true, CustomType: sensitiveJSONType{}, PlanModifiers: replace, MarkdownDescription: "Typed JSON object containing exactly the table partition key and optional sort key. Values must match item_json."},
+		"item_json":  schema.StringAttribute{Required: true, Sensitive: true, CustomType: sensitiveJSONType{}, MarkdownDescription: "Complete desired typed JSON item, including primary keys. Attributes removed from configuration are removed remotely. Keep application-owned records outside this resource."},
 	}}
 }
 func (r *NoSQLItemResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -73,7 +72,7 @@ func (r *NoSQLItemResource) ValidateConfig(ctx context.Context, req resource.Val
 			resp.Diagnostics.AddAttributeError(path.Root(name), "Invalid identifier", "Use a positive integer written as a string.")
 		}
 	}
-	for name, value := range map[string]jsontypes.Normalized{"keys_json": d.Keys, "item_json": d.Item} {
+	for name, value := range map[string]sensitiveJSONValue{"keys_json": d.Keys, "item_json": d.Item} {
 		if !value.IsNull() && !value.IsUnknown() {
 			if _, err := catalyst.ParseNoSQLItem(value.ValueString()); err != nil {
 				resp.Diagnostics.AddAttributeError(path.Root(name), "Invalid typed NoSQL JSON", err.Error())
@@ -87,7 +86,7 @@ func (d *noSQLItemModel) populate(value string) {
 	if err == nil && previous == value {
 		return
 	}
-	d.Item = jsontypes.NewNormalizedValue(value)
+	d.Item = newSensitiveJSONValue(value)
 }
 func (r *NoSQLItemResource) persist(ctx context.Context, d *noSQLItemModel, creating bool, diags *diag.Diagnostics, setState func()) {
 	id, err := catalyst.NoSQLItemIdentity(d.ProjectID.ValueString(), d.TableID.ValueString(), d.Keys.ValueString())
@@ -178,5 +177,5 @@ func (r *NoSQLItemResource) ImportState(ctx context.Context, req resource.Import
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("project_id"), project)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("table_id"), table)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("keys_json"), jsontypes.NewNormalizedValue(keys))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("keys_json"), newSensitiveJSONValue(keys))...)
 }

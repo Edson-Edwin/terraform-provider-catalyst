@@ -33,6 +33,9 @@ func ValidID(id string) bool { return numericID.MatchString(id) }
 type Client struct {
 	deploymentWrites    chan struct{}
 	gatewayWrites       chan struct{}
+	smartTrainWrites    chan struct{}
+	smartTrainMu        sync.Mutex
+	smartTrainPending   map[smartTrainMaterialIdentity]string
 	stratusSigns        chan struct{}
 	stratusSignatures   map[string]stratusSignature
 	config              Config
@@ -65,7 +68,7 @@ func New(config Config, httpClient *http.Client) (*Client, error) {
 	}
 	hosts, ok := regions[config.DataCenter]
 	if !ok {
-		return nil, errors.New("data_center must be one of: us, eu, in, au, ca, jp, sa")
+		return nil, errors.New("data_center must be one of: us, eu, in, au, ca, jp, sa, ae")
 	}
 	if config.Environment != "Development" && config.Environment != "Production" {
 		return nil, errors.New("environment must be Development or Production")
@@ -100,16 +103,18 @@ func New(config Config, httpClient *http.Client) (*Client, error) {
 		return nil, err
 	}
 	return &Client{
-		deploymentWrites: make(chan struct{}, 1),
-		gatewayWrites:    make(chan struct{}, 1),
-		stratusSigns:     make(chan struct{}, 1),
-		config:           config,
-		region:           hosts,
-		apiURL:           hosts.api,
-		accountsURL:      hosts.accounts,
-		http:             hc,
-		now:              time.Now,
-		wait:             waitContext,
+		deploymentWrites:  make(chan struct{}, 1),
+		gatewayWrites:     make(chan struct{}, 1),
+		smartTrainWrites:  make(chan struct{}, 1),
+		smartTrainPending: make(map[smartTrainMaterialIdentity]string),
+		stratusSigns:      make(chan struct{}, 1),
+		config:            config,
+		region:            hosts,
+		apiURL:            hosts.api,
+		accountsURL:       hosts.accounts,
+		http:              hc,
+		now:               time.Now,
+		wait:              waitContext,
 	}, nil
 }
 

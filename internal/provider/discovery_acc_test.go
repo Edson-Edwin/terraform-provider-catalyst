@@ -173,8 +173,28 @@ output "fixture_is_live" {
 	})
 }
 
-// TestAccInventoryDataSources performs metadata reads only, including empty lists.
+// TestAccServiceInventory checks list routes without requiring existing records.
+// Exact-ID checks remain separate so an empty list cannot satisfy a fixture test.
+func TestAccServiceInventory(t *testing.T) {
+	testAccInventory(t, map[string]string{
+		"web_client_versions": "versions",
+		"datastream_channels": "channels",
+		"browser_grids":       "grids",
+	})
+}
+
 func TestAccInventoryDataSources(t *testing.T) {
+	collections := make(map[string]string)
+	for kind, fixture := range inventoryFixtures {
+		if kind != "slate_apps" { // Slate has a separate OAuth scope and read gate.
+			collections[kind] = fixture.collection
+		}
+	}
+	testAccInventory(t, collections)
+}
+
+func testAccInventory(t *testing.T, collections map[string]string) {
+	t.Helper()
 	if os.Getenv("TF_ACC") != "1" {
 		t.Skip("set TF_ACC=1 and CATALYST_TEST_PROJECT_ID to test live inventory")
 	}
@@ -182,16 +202,13 @@ func TestAccInventoryDataSources(t *testing.T) {
 	if !catalyst.ValidID(projectID) {
 		t.Fatal("CATALYST_TEST_PROJECT_ID must identify an existing test project")
 	}
-	for kind, fixture := range inventoryFixtures {
-		if kind == "slate_apps" {
-			continue // Slate has an independent read gate and OAuth scope.
-		}
+	for kind, collection := range collections {
 		t.Run(kind, func(t *testing.T) {
 			config := fmt.Sprintf("provider \"catalyst\" {}\ndata \"catalyst_%s\" \"test\" { project_id = %q }", kind, projectID)
 			resource.Test(t, resource.TestCase{
 				ProtoV6ProviderFactories: map[string]func() (tfprotov6.ProviderServer, error){"catalyst": providerserver.NewProtocol6WithError(New("test")())},
 				Steps: []resource.TestStep{
-					{Config: config, ConfigStateChecks: []statecheck.StateCheck{statecheck.ExpectKnownValue("data.catalyst_"+kind+".test", tfjsonpath.New(fixture.collection), knownvalue.NotNull())}},
+					{Config: config, ConfigStateChecks: []statecheck.StateCheck{statecheck.ExpectKnownValue("data.catalyst_"+kind+".test", tfjsonpath.New(collection), knownvalue.NotNull())}},
 					{Config: config, PlanOnly: true},
 				},
 			})
@@ -210,11 +227,13 @@ func TestAccExtendedDiscovery(t *testing.T) {
 		{"organizations", "organizations", "", ""},
 		{"project_environments", "environments", "", ""},
 		{"slate_apps", "apps", "", ""},
+		{"crons", "crons", "", ""},
 		{"pipeline", "name", "id", "CATALYST_TEST_PIPELINE_ID"},
 		{"smarttrain_materials", "materials", "bot_id", "CATALYST_TEST_SMARTTRAIN_BOT_ID"},
 		{"datastream_channels", "channels", "channel_id", "CATALYST_TEST_DATASTREAM_CHANNEL_ID"},
 		{"browser_grids", "grids", "grid_id", "CATALYST_TEST_BROWSER_GRID_ID"},
 		{"auth_users", "users", "", ""},
+		{"current_user", "user_available", "", ""},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			var arguments string

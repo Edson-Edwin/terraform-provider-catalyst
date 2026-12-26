@@ -325,8 +325,25 @@ func (c *Client) readCron(ctx context.Context, res *http.Response, projectID, id
 		}
 	}
 	if target == "Circuit" {
-		if cron.Type != "CronExpression" || cron.EndTime <= 0 || len(cron.Job.Params) != 0 || !emptyCronTestCases(cron.Job.TestCases) {
-			return cron, errors.New("the Circuit cron has a schedule or job inputs outside the managed expression subset")
+		if (cron.Type != "OneTime" && cron.EndTime <= 0) || !emptyCronTestCases(cron.Job.TestCases) {
+			return cron, errors.New("the Circuit cron has an invalid recurring end time or unsupported job input metadata")
+		}
+		// A JSON null inside a map[string]string decodes to an empty string.
+		// Reject that lossy conversion before exposing or updating the schedule.
+		if len(cron.Job.Params) != 0 {
+			var inputs struct {
+				Job struct {
+					Params map[string]*string `json:"params"`
+				} `json:"job_meta"`
+			}
+			if err := json.Unmarshal(envelope.Data, &inputs); err != nil {
+				return cron, errors.New("the Circuit cron returned unsupported job inputs")
+			}
+			for _, value := range inputs.Job.Params {
+				if value == nil {
+					return cron, errors.New("the Circuit cron returned a null job input; only strings are supported")
+				}
+			}
 		}
 	}
 	return cron, nil

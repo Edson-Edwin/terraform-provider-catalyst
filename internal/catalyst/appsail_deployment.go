@@ -389,12 +389,21 @@ func (c *Client) WaitAppSailDeployment(ctx context.Context, project, id string, 
 	}
 }
 
-// ReadStableAppSailDeployment requires independent metadata/artifact observations
-// to agree before refresh updates Terraform state. A single stale replica must not
-// undo a verified code/configuration update in the immediately following plan.
-func (c *Client) ReadStableAppSailDeployment(ctx context.Context, project, id string) (*AppSailDeployment, string, error) {
+func matchesAppSailDeployment(a, b *AppSailDeployment) bool {
+	if a == nil || b == nil || a.AppSailMetadata != b.AppSailMetadata {
+		return false
+	}
+	x, y := a.Configuration, b.Configuration
+	return x.Memory == y.Memory && x.Command == y.Command && x.LoginRedirect == y.LoginRedirect && x.Port == y.Port && x.Auth != nil && y.Auth != nil && *x.Auth == *y.Auth && maps.Equal(x.Environment.Variables, y.Environment.Variables)
+}
+
+// ReadStableAppSailDeployment accepts a complete saved snapshot after one
+// matching metadata and content-hash observation. Once refresh sees a change,
+// three consecutive observations must agree before returning state.
+func (c *Client) ReadStableAppSailDeployment(ctx context.Context, project, id string, saved *AppSailDeployment, savedHash string) (*AppSailDeployment, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	completeSaved := saved != nil && savedHash != "" && string(saved.ID) == id && validAppSail(saved.AppSailMetadata) && saved.URL != "" && saved.Configuration.LoginRedirect != "" && saved.Configuration.Environment.Variables != nil && validAppSailConfiguration(saved.Configuration)
 	var previous *AppSailDeployment
 	previousHash := ""
 	stable := 0
@@ -407,12 +416,10 @@ func (c *Client) ReadStableAppSailDeployment(ctx context.Context, project, id st
 		if err != nil {
 			return nil, "", err
 		}
-		same := false
-		if previous != nil {
-			a, b := previous.Configuration, current.Configuration
-			same = previous.Name == current.Name && previous.Stack == current.Stack && previous.Platform == current.Platform && previous.URL == current.URL && previousHash == hash && a.Memory == b.Memory && a.Command == b.Command && a.LoginRedirect == b.LoginRedirect && a.Port == b.Port && *a.Auth == *b.Auth && maps.Equal(a.Environment.Variables, b.Environment.Variables)
+		if previous == nil && completeSaved && hash == savedHash && matchesAppSailDeployment(current, saved) {
+			return current, hash, nil
 		}
-		if same {
+		if hash == previousHash && matchesAppSailDeployment(current, previous) {
 			stable++
 		} else {
 			stable = 1

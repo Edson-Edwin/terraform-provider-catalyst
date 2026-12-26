@@ -25,7 +25,10 @@ func TestCircuitCronManagedSubset(t *testing.T) {
 		{"defaults", `"target_type":"Circuit","target_id":"1234","test_cases":{ }`, true},
 		{"undefined test cases", `"target_type":"Circuit","target_id":"1234","test_cases":null`, true},
 		{"explicit test cases", `"target_type":"Circuit","target_id":"1234","test_cases":{"input":"keep"}`, false},
-		{"explicit params", `"target_type":"Circuit","target_id":"1234","params":{"input":"keep"}`, false},
+		{"explicit params", `"target_type":"Circuit","target_id":"1234","params":{"input":"keep"}`, true},
+		{"non-string parameter", `"target_type":"Circuit","target_id":"1234","params":{"input":123}`, false},
+		{"null parameter", `"target_type":"Circuit","target_id":"1234","params":{"input":null}`, false},
+		{"null whole parameter map", `"target_type":"Circuit","target_id":"1234","params":null`, true},
 		{"conflicting target details", `"target_type":"Circuit","target_id":"1234","target_details":{"id":"1235"}`, false},
 		{"foreign target", `"target_type":"Function","target_id":"1234"`, false},
 	} {

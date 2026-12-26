@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-11-24",
+  "updated": "2026-12-19",
   "inventory_complete": false,
   "scope": "Draft baseline of persistent infrastructure; service/field audit is not complete. No numeric 10-point rating is computed.",
   "excluded_runtime_actions": [
@@ -91,7 +91,20 @@
         "catalyst_circuit_cron"
       ],
       "data_sources": [],
-      "note": "Experimental pre-defined expression schedules with empty job inputs. Offline Terraform lifecycle passed. Requires a disposable Circuit and Circuit pool in an eligible Development data center for live verification."
+      "note": "Experimental expression, daily/monthly/yearly calendar, one-time and periodic schedules with string job parameters. Offline Terraform lifecycle tests exercise mode transitions, input changes/clearing, import, stable plans and deletion. Live verification requires an eligible Development Circuit and pool."
+    },
+    {
+      "id": "scheduling.cron_inventory",
+      "service": "scheduling",
+      "object": "cron_inventory",
+      "phase": 3,
+      "status": "discovery",
+      "api_evidence": "documented",
+      "resources": [],
+      "data_sources": [
+        "catalyst_crons"
+      ],
+      "note": "List existing pre-defined and dynamic schedules with exact identities, execution classification, enabled state, target type, optional target ID and job pool ID. Offline protocol tests and India Development empty-list verification on 2026-12-26. Populated live inventory verification remains open."
     },
     {
       "id": "scheduling.recurring_calendar_schedule",
@@ -176,7 +189,7 @@
         "catalyst_datastore_tables",
         "catalyst_datastore_table"
       ],
-      "note": "Vendor API reference and knowledge base state table/schema creation is console-only. IaC candidate behavior requires a supported ownership and lifecycle contract before resource implementation. Read-only table/column metadata is implemented and live-verified; excludes rows, defaults and creator profiles."
+      "note": "Vendor API reference and knowledge base state table/schema creation is console-only. IaC candidate behavior requires a supported ownership and lifecycle contract before resource implementation. Read-only table/column metadata is implemented and live-verified; excludes rows, defaults and creator profiles. The reported table_scope is included when present; optional field mapping is verified offline."
     },
     {
       "id": "datastore.column",
@@ -189,7 +202,7 @@
       "data_sources": [
         "catalyst_datastore_table"
       ],
-      "note": "Vendor API reference and knowledge base state table/schema creation is console-only. IaC candidate behavior requires a supported ownership and lifecycle contract before resource implementation."
+      "note": "Vendor API reference and knowledge base state table/schema creation is console-only. IaC candidate behavior requires a supported ownership and lifecycle contract before resource implementation. Optional column sequence, category, read-only status and decimal digits are mapped and tested offline."
     },
     {
       "id": "datastore.table_permission",
@@ -503,7 +516,7 @@
       "data_sources": [
         "catalyst_slate_apps"
       ],
-      "note": "The provider reads Slate app identities via the CLI's list endpoint. Configuration, environment variables and creator profiles are omitted."
+      "note": "The provider reads Slate app identities and optional app_type, framework, node_runtime, build_path, root_path and deployment_name via the CLI list endpoint. Missing fields remain null. Commands, environment variables and creator profiles are omitted."
     },
     {
       "id": "pipelines.pipeline_configuration",
@@ -556,11 +569,13 @@
       "service": "search",
       "object": "configuration",
       "phase": 7,
-      "status": "unimplemented",
-      "api_evidence": "unknown",
+      "status": "discovery",
+      "api_evidence": "documented",
       "resources": [],
-      "data_sources": [],
-      "note": "Management API and lifecycle verification required."
+      "data_sources": [
+        "catalyst_datastore_table"
+      ],
+      "note": "Existing Data Store column search_index_enabled flags are available through schema_json for searchable-column discovery. Configuration and index changes require a separate management contract."
     },
     {
       "id": "zia.persistent_configuration_audit",
@@ -655,9 +670,10 @@
       "resources": [],
       "data_sources": [
         "catalyst_auth_user",
-        "catalyst_auth_users"
+        "catalyst_auth_users",
+        "catalyst_current_user"
       ],
-      "note": "Exact user lookup already exposes allowlisted access metadata. Zoho documents signup and user deletion. Adding a user to an existing application organization takes a ZAAID. Neither create route has been verified for Terraform ownership. The page data source returns allowlisted access metadata for a bounded offset page."
+      "note": "Exact user lookup already exposes allowlisted access metadata. Zoho documents signup and user deletion. Adding a user to an existing application organization takes a ZAAID. Neither create route has been verified for Terraform ownership. The page data source returns allowlisted access metadata for a bounded offset page. Current-user discovery distinguishes an explicit null record from an associated application user."
     },
     {
       "id": "environments.production_lifecycle",

@@ -72,11 +72,14 @@ func run() error {
 		}
 		dir := flags.Arg(0)
 		if *snapshot {
-			if err = tool.StageSnapshot(dir); err != nil {
-				return err
+			if flags.NFlag() != 1 {
+				return errors.New("-snapshot cannot be combined with -version or -signer-fingerprint")
 			}
+			err = tool.VerifySnapshot(ctx, dir)
+		} else {
+			err = tool.VerifyRelease(ctx, dir, *version, *fingerprint)
 		}
-		if err = tool.VerifyRelease(ctx, dir, *version, *fingerprint); err != nil {
+		if err != nil {
 			return err
 		}
 		fmt.Println("Checksums, manifest, 14 platform archives, mirror installation and native Terraform handshake verified.")

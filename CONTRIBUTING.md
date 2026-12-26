@@ -294,7 +294,7 @@ permissions. Record those verification boundaries with any results.
 ## Regional authentication smoke tests
 
 `make testacc-regional-auth` only reads existing projects. Select regions explicitly
-with `CATALYST_TEST_REGIONS` (comma-separated `us,eu,in,au,ca,jp,sa`), and supply
+with `CATALYST_TEST_REGIONS` (comma-separated `us,eu,in,au,ca,jp,sa,ae`), and supply
 independent credentials and an existing project for every selected region. Global
 provider credentials are deliberately not inherited by this test.
 
@@ -326,7 +326,7 @@ CATALYST_TEST_REGIONS=in make testacc-regional-auth
 
 The normal `make test` suite remains offline and skips this test. Its mocked
 regional tests exercise API/OAuth requests, organization/environment headers,
-401 renewal and cached reads in all seven regions. Record live results separately
+401 renewal and cached reads in all eight regions. Record live results separately
 in `API_COVERAGE.md`; the test harness itself is not cross-region live evidence.
 
 Use `make testacc-regional-auth-all` for the complete regional authentication gate.
@@ -368,7 +368,7 @@ project access alone does not establish Stratus permissions. No bucket is create
 reconfigured or deleted by these tests. Do not use customer data as a fixture.
 
 ```sh
-# Reads only; all 7 DCs x 2 environments x 2 authentication modes are required.
+# Reads only; all 8 DCs x 2 environments x 2 authentication modes are required.
 make testacc-regional-all
 
 # Optional subset, using environment-specific fixture names and both modes.
@@ -381,10 +381,10 @@ CATALYST_TEST_ALLOW_REGIONAL_STRATUS_WRITES=1 \
 ```
 
 `testacc-regional-all` checks project identity twice per mode, then bucket metadata
-and signed downloads against the known fixture SHA-256. It includes all 28
+and signed downloads against the known fixture SHA-256. It includes all 32
 region/environment/authentication combinations. Each check validates its complete
 selected fixture matrix before making requests; missing fixtures fail the check.
-The original `testacc-regional-auth-all` remains the seven-region authentication
+The original `testacc-regional-auth-all` remains the eight-region authentication
 gate using one explicitly selected or default Development environment per region.
 
 The lifecycle gate first verifies the existing marker fixture. It generates a
@@ -402,14 +402,14 @@ before rerunning. These checks do not cover multipart transfer or metadata updat
 ### Protected regional CI
 
 The manually dispatched [Regional verification workflow](.github/workflows/regional.yml)
-runs only default-branch code, never pull-request code. Its 14 jobs cover every
+runs only default-branch code, never pull-request code. Its 16 jobs cover every
 region/environment pair; each job requires both authentication modes. Read-only
 is the default mode. Mutation mode also requires the fixture's write permission.
 Jobs have read-only repository permissions, pinned actions, no persisted checkout
 credentials, no uploaded fixtures/log artifacts and no credential cache. Failed
 jobs do not cancel other jobs or interrupt their cleanup; separate runs serialize.
 
-Before dispatching, create all 14 GitHub environments named
+Before dispatching, create all 16 GitHub environments named
 `catalyst-regional-<dc>-<environment>`, for example
 `catalyst-regional-in-Development` and `catalyst-regional-in-Production`. Set
 required reviewers, prevent self-review, and restrict deployment branches to the

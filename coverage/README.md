@@ -40,7 +40,7 @@ acceptance tests, use account credentials or contact source URLs.
   run needs fresh setup, not that the earlier result has been invalidated.
 
 `inventory_complete` stays false until the service and field audit is complete.
-The 16 managed entries are subsets, and several entries share one Terraform
+The 18 managed entries are subsets, and several entries share one Terraform
 type. Use the [catalog review](catalog_review.md) for the upstream service map and
 the first operation and field crosswalks.
 
@@ -69,3 +69,5 @@ order and the [support request draft](../docs/guides/project_creation_support_re
 for the project-creation dependency.
 The [live acceptance matrix](live_testing.md) maps registered Terraform types
 to test commands and fixture prerequisites.
+The [engineering quality comparison](provider_quality_benchmark.md) records
+peer-provider development practices, measurable quality gates and benchmarks.

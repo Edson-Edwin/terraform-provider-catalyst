@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-const dataStoreColumnsFixture = `{"status":"success","data":[{"column_id":"9007199254740993123","table_id":"789","column_name":"message","data_type":"text","is_mandatory":false,"is_unique":false,"search_index_enabled":true,"max_length":255,"default_value":"excluded-secret"}]}`
+const dataStoreColumnsFixture = `{"status":"success","data":[{"column_id":"9007199254740993123","table_id":"789","column_name":"message","data_type":"text","is_mandatory":false,"is_unique":false,"search_index_enabled":true,"max_length":255,"is_read_only":false,"category":2,"column_sequence":"5","decimal_digits":0,"default_value":"excluded-secret"}]}`
 
 func TestDatabaseTableTerraform(t *testing.T) {
 	for _, kind := range []string{"nosql_table", "datastore_table"} {
@@ -27,7 +27,7 @@ func TestDatabaseTableTerraform(t *testing.T) {
 				}
 				body := noSQLMetadataFixture
 				if kind == "datastore_table" {
-					body = `{"status":"success","data":{"table_id":"789","table_name":"configuration","created_by":{"email":"excluded-secret"}}}`
+					body = `{"status":"success","data":{"table_id":"789","table_name":"configuration","table_scope":"ORG","created_by":{"email":"excluded-secret"}}}`
 					if strings.HasSuffix(r.URL.Path, "/column") {
 						body = dataStoreColumnsFixture
 					}
@@ -45,8 +45,12 @@ func TestDatabaseTableTerraform(t *testing.T) {
 				if !json.Valid([]byte(raw)) || strings.Contains(raw, "excluded-secret") {
 					return fmt.Errorf("schema was malformed or leaked excluded metadata")
 				}
-				if kind == "datastore_table" && !strings.Contains(raw, "9007199254740993123") {
-					return fmt.Errorf("large column ID lost precision")
+				if kind == "datastore_table" {
+					for _, expected := range []string{`"column_id":"9007199254740993123"`, `"search_index_enabled":true`, `"table_scope":"ORG"`, `"is_read_only":false`, `"category":2`, `"column_sequence":5`, `"decimal_digits":0`} {
+						if !strings.Contains(raw, expected) {
+							return fmt.Errorf("schema metadata missing %s", expected)
+						}
+					}
 				}
 				return nil
 			}}, {Config: config, PlanOnly: true}}})

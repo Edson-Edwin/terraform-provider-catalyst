@@ -43,6 +43,125 @@ func configureScopeTest(t *testing.T, server tfprotov6.ProviderServer) {
 	checkDiagnostics(t, out.Diagnostics)
 }
 
+func TestResourceAvailabilityCheckedDuringPlan(t *testing.T) {
+	cron := map[string]any{
+		"project_id": "123", "job_pool_id": "456", "circuit_id": "789", "name": "tf_circuit",
+		"job_name": "tf_job", "expression": "0 9 * * *", "end_time": 1893456000,
+	}
+	material := map[string]any{"project_id": "123", "bot_id": "456", "url": "https://example.com/docs", "title": "Test"}
+	for _, scenario := range []struct {
+		name, resource, dc, env, errorSummary string
+		config                                map[string]any
+	}{
+		{"circuit in", "catalyst_circuit_cron", "in", "Development", "Circuit cron unavailable", cron},
+		{"circuit eu", "catalyst_circuit_cron", "eu", "Development", "Circuit cron unavailable", cron},
+		{"circuit au", "catalyst_circuit_cron", "au", "Development", "Circuit cron unavailable", cron},
+		{"circuit ca", "catalyst_circuit_cron", "ca", "Development", "Circuit cron unavailable", cron},
+		{"circuit jp", "catalyst_circuit_cron", "jp", "Development", "Circuit cron unavailable", cron},
+		{"circuit sa", "catalyst_circuit_cron", "sa", "Development", "Circuit cron unavailable", cron},
+		{"circuit production", "catalyst_circuit_cron", "us", "Production", "Circuit cron unavailable", cron},
+		{"circuit available", "catalyst_circuit_cron", "us", "Development", "", cron},
+		{"material production", "catalyst_smarttrain_material", "in", "Production", "Unsupported SmartTrain environment", material},
+		{"material development", "catalyst_smarttrain_material", "in", "Development", "", material},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			clearEnvironment(t)
+			calls := 0
+			p := &CatalystProvider{httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				calls++
+				return nil, fmt.Errorf("unexpected API request")
+			})}}
+			server := providerserver.NewProtocol6(p)()
+			configured, err := server.ConfigureProvider(t.Context(), &tfprotov6.ConfigureProviderRequest{Config: jsonConfig(t, map[string]any{
+				"access_token": "fixture", "data_center": scenario.dc, "environment": scenario.env, "organization_id": "123",
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkDiagnostics(t, configured.Diagnostics)
+			config := jsonConfig(t, scenario.config)
+			plan, err := server.PlanResourceChange(t.Context(), &tfprotov6.PlanResourceChangeRequest{TypeName: scenario.resource,
+				PriorState: jsonConfig(t, nil), ProposedNewState: config, Config: config})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scenario.errorSummary == "" {
+				checkDiagnostics(t, plan.Diagnostics)
+			} else {
+				found := false
+				for _, diagnostic := range plan.Diagnostics {
+					if diagnostic.Severity == tfprotov6.DiagnosticSeverityError && strings.Contains(diagnostic.Summary, scenario.errorSummary) {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing availability diagnostic: %v", plan.Diagnostics)
+				}
+			}
+			if calls != 0 {
+				t.Fatalf("planning availability issued %d API requests", calls)
+			}
+		})
+	}
+}
+
+func TestLegacyCircuitCronRefreshAndDestroy(t *testing.T) {
+	const resourceType = "catalyst_circuit_cron"
+	const cronPath = "/baas/v1/project/123/job_scheduling/cron/900"
+	const fixture = `{"status":"success","data":{"id":"900","cron_name":"legacy","cron_type":"CronExpression","cron_execution_type":"pre-defined","cron_expression":"0 9 * * *","cron_status":false,"end_time":1893456000,"cron_detail":{"timezone":"UTC"},"job_meta":{"job_name":"test","jobpool_id":"456","target_type":"Circuit","source_type":"Cron","target_id":"789","job_config":{"number_of_retries":0}}}}`
+	for _, dc := range []string{"jp", "sa"} {
+		t.Run(dc, func(t *testing.T) {
+			clearEnvironment(t)
+			deleted, calls := false, 0
+			server := providerserver.NewProtocol6(&CatalystProvider{httpClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				status, body := 200, fixture
+				switch req.Method + " " + req.URL.Path {
+				case "GET " + cronPath:
+					if deleted {
+						status, body = 404, `{"status":"failure","data":{"error_code":"INVALID_ID"}}`
+					}
+				case "DELETE " + cronPath:
+					deleted = true
+					body = `{"status":"success","data":{"id":"900"}}`
+				case "GET /baas/v1/project/123":
+					body = `{"status":"success","data":{"id":"123","project_name":"test"}}`
+				default:
+					t.Fatalf("unexpected request %s %s", req.Method, req.URL.Path)
+				}
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+			})}})()
+			configured, err := server.ConfigureProvider(t.Context(), &tfprotov6.ConfigureProviderRequest{Config: jsonConfig(t, map[string]any{"access_token": "fixture", "data_center": dc, "organization_id": "123"})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkDiagnostics(t, configured.Diagnostics)
+			prior := boundResourceState(t, map[string]any{"id": "900", "project_id": "123", "job_pool_id": "456", "circuit_id": "789", "name": "legacy", "job_name": "test", "expression": "0 9 * * *", "end_time": 1893456000}, dc)
+			read, err := server.ReadResource(t.Context(), &tfprotov6.ReadResourceRequest{TypeName: resourceType, CurrentState: prior})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkDiagnostics(t, read.Diagnostics)
+			if calls != 1 {
+				t.Fatalf("expected one legacy refresh request, got %d", calls)
+			}
+			plan, err := server.PlanResourceChange(t.Context(), &tfprotov6.PlanResourceChangeRequest{TypeName: resourceType, PriorState: read.NewState, ProposedNewState: jsonConfig(t, nil), Config: jsonConfig(t, nil)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkDiagnostics(t, plan.Diagnostics)
+			destroy, err := server.ApplyResourceChange(t.Context(), &tfprotov6.ApplyResourceChangeRequest{TypeName: resourceType, PriorState: read.NewState, PlannedState: plan.PlannedState, Config: jsonConfig(t, nil)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkDiagnostics(t, destroy.Diagnostics)
+			if !deleted || calls != 5 {
+				t.Fatalf("legacy deletion was not confirmed, deleted=%t requests=%d", deleted, calls)
+			}
+		})
+	}
+}
+
 func TestEnvironmentScopeGuardsAllResources(t *testing.T) {
 	clearEnvironment(t)
 	probe := providerserver.NewProtocol6(&CatalystProvider{})()

@@ -51,7 +51,7 @@ func (p *CatalystProvider) Schema(_ context.Context, _ provider.SchemaRequest, r
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Discover Zoho Catalyst projects, job pools, database schemas, File Store folders, Cache segments, Stratus buckets, Functions and application user access metadata. Manage Data Store configuration rows, NoSQL configuration items, Stratus objects/metadata with optional multipart transfers, managed Node/Java SE/Python AppSail services, Node.js Functions, expanded Gateway rulesets and Webhook/Function/AppSail schedules. Existing end-user role assignment is experimental and not live-verified. Authentication setup, role definitions, permissions and Connections provisioning are not implemented. Project management is experimental: the tested OAuth context rejected direct creation, and a successful live create-to-delete lifecycle remains pending; table/schema and bucket provisioning remain manual prerequisites. Authenticate using an access token or OAuth refresh credentials. Environment variables are recommended for secrets.",
 		Attributes: map[string]schema.Attribute{
-			"data_center":                schema.StringAttribute{Optional: true, MarkdownDescription: "Data center: `us`, `eu`, `in`, `au`, `ca`, `jp`, or `sa`. Falls back to `CATALYST_DATA_CENTER`, then `us` in Development. Production requires an explicit value."},
+			"data_center":                schema.StringAttribute{Optional: true, MarkdownDescription: "Data center: `us`, `eu`, `in`, `au`, `ca`, `jp`, `sa`, or `ae`. Falls back to `CATALYST_DATA_CENTER`, then `us` in Development. Production requires an explicit value."},
 			"environment":                schema.StringAttribute{Optional: true, MarkdownDescription: "`Development` or `Production`. Falls back to `CATALYST_ENVIRONMENT`, then `Development`."},
 			"organization_id":            schema.StringAttribute{Optional: true, MarkdownDescription: "Organization ID for the `CATALYST-ORG` header. Required when managing resources; optional for data sources. Falls back to `CATALYST_ORGANIZATION_ID`."},
 			"access_token":               schema.StringAttribute{Optional: true, Sensitive: true, MarkdownDescription: "Existing OAuth access token. Falls back to `CATALYST_ACCESS_TOKEN`. Cannot be combined with refresh credentials. Does not refresh automatically."},
@@ -156,11 +156,11 @@ func (p *CatalystProvider) Configure(ctx context.Context, req provider.Configure
 func (p *CatalystProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		NewProjectDataSource, NewProjectsDataSource, NewOrganizationsDataSource, NewProjectEnvironmentsDataSource, NewProjectImportJobDataSource,
-		NewJobPoolsDataSource, NewJobPoolDataSource,
+		NewJobPoolsDataSource, NewJobPoolDataSource, NewCronsDataSource,
 		NewTablesDataSource, NewFoldersDataSource, NewCacheSegmentsDataSource,
 		NewBucketsDataSource, NewStratusBucketDataSource, NewStratusCORSDataSource, NewStratusVersionsDataSource,
 		NewFunctionsDataSource, NewNoSQLTablesDataSource, NewNoSQLTableDataSource, NewDataStoreTableDataSource,
-		NewAuthUserDataSource, NewAuthUsersDataSource, NewWebClientVersionsDataSource, NewSlateAppsDataSource,
+		NewAuthUserDataSource, NewAuthUsersDataSource, NewCurrentUserDataSource, NewWebClientVersionsDataSource, NewSlateAppsDataSource,
 		NewPipelineDataSource, NewSmartTrainMaterialsDataSource, NewDataStreamChannelsDataSource, NewBrowserGridsDataSource,
 	}
 }

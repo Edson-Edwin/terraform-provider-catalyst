@@ -1,4 +1,4 @@
-# All 15 registered resources and 26 data sources in one configuration.
+# All 15 registered resources and 28 data sources in one configuration.
 # Optional objects default to null: no writes occur until you configure them.
 # Start with an existing isolated Development project. See README.md and
 # terraform.tfvars.example for prerequisites and inputs. This is a catalog of
@@ -131,6 +131,7 @@ variable "circuit_schedule" {
     job_pool_id = string
     circuit_id  = string
     end_time    = number
+    params      = optional(map(string), {})
   })
   default     = null
   description = "Experimental disabled schedule using an existing Circuit and pool in an eligible Development data center."
@@ -248,7 +249,9 @@ variable "extra_discovery" {
     slate         = optional(bool, false)
     datastreams   = optional(bool, false)
     browser_grids = optional(bool, false)
+    crons         = optional(bool, false)
     auth_users    = optional(bool, false)
+    current_user  = optional(bool, false)
     pipeline_id   = optional(string)
     bot_id        = optional(string)
     import_job_id = optional(string)
@@ -286,6 +289,11 @@ data "catalyst_browser_grids" "selected" {
   project_id = var.project_id
 }
 
+data "catalyst_crons" "selected" {
+  count      = var.extra_discovery.crons ? 1 : 0
+  project_id = var.project_id
+}
+
 data "catalyst_pipeline" "selected" {
   count      = var.extra_discovery.pipeline_id == null ? 0 : 1
   project_id = var.project_id
@@ -312,6 +320,11 @@ data "catalyst_nosql_table" "configuration" {
 
 data "catalyst_filestore_folders" "legacy" {
   count      = var.legacy_filestore == null ? 0 : 1
+  project_id = var.project_id
+}
+
+data "catalyst_current_user" "selected" {
+  count      = var.extra_discovery.current_user ? 1 : 0
   project_id = var.project_id
 }
 
@@ -503,6 +516,7 @@ resource "catalyst_circuit_cron" "experimental" {
   expression  = "0 9 * * *"
   end_time    = var.circuit_schedule.end_time
   enabled     = false
+  params      = var.circuit_schedule.params
 }
 
 resource "catalyst_smarttrain_material" "experimental" {
@@ -551,6 +565,8 @@ output "imported_project_id" { value = one(data.catalyst_project_import_job.sele
 output "slate_apps" { value = one(data.catalyst_slate_apps.selected[*].apps) }
 output "datastream_channels" { value = one(data.catalyst_datastream_channels.selected[*].channels) }
 output "browser_grids" { value = one(data.catalyst_browser_grids.selected[*].grids) }
+output "current_user_id" { value = one(data.catalyst_current_user.selected[*].user_id) }
+output "crons" { value = one(data.catalyst_crons.selected[*].crons) }
 output "pipeline_name" { value = one(data.catalyst_pipeline.selected[*].name) }
 output "smarttrain_materials" { value = one(data.catalyst_smarttrain_materials.selected[*].materials) }
 

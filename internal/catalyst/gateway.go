@@ -329,7 +329,7 @@ func (c *Client) SubmitGatewayRules(ctx context.Context, project string, desired
 			stable = 0
 		} else {
 			if sawScheduled {
-				if err = c.gatewayJobSucceeded(ctx, path); err != nil {
+				if err = c.gatewayJobSucceeded(ctx, path, len(desired) == 0); err != nil {
 					return err
 				}
 			}
@@ -357,7 +357,7 @@ type gatewayJobOperation struct {
 	Fail    *Integer `json:"fail_count"`
 }
 
-func (c *Client) gatewayJobSucceeded(ctx context.Context, path string) error {
+func (c *Client) gatewayJobSucceeded(ctx context.Context, path string, clearing bool) error {
 	res, err := c.get(ctx, path+"/schedule?prev=true")
 	if err != nil {
 		return err
@@ -365,6 +365,7 @@ func (c *Client) gatewayJobSucceeded(ctx context.Context, path string) error {
 	defer res.Body.Close()
 	var report struct {
 		State                  *Integer `json:"state"`
+		Total                  *Integer `json:"total"`
 		Create, Update, Delete *gatewayJobOperation
 	}
 	if err = gatewayData(res, &report); err != nil {
@@ -386,7 +387,11 @@ func (c *Client) gatewayJobSucceeded(ctx context.Context, path string) error {
 			return errors.New("API Gateway migration rejected one or more rules; state is retained")
 		}
 	}
-	if !seen {
+	// A completed migration to zero rules can omit all operation counts.
+	// Only accept an explicit zero for a clear. The caller must still observe
+	// three consecutive empty inventories while Gateway is enabled and idle.
+	emptyMigration := clearing && report.Total != nil && *report.Total == 0
+	if !seen && !emptyMigration {
 		return errors.New("API Gateway migration operations are missing; state is retained")
 	}
 	return nil

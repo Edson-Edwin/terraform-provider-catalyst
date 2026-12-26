@@ -1,6 +1,6 @@
 # All currently registered Catalyst resources and data sources
 
-`main.tf` contains all **15 resource types and 26 data source types** currently
+`main.tf` contains all **15 resource types and 28 data source types** currently
 registered by this provider. It uses one provider, configured for India Development by default.
 Set `data_center` to match your project when enabling the Circuit schedule. It demonstrates supported subsets, not complete Catalyst service
 coverage. AppSail and Function applications must be built separately.
@@ -28,8 +28,8 @@ and deprecated sections are commented out independently.
 | NoSQL | `catalyst_nosql_item` | `catalyst_nosql_tables`, `catalyst_nosql_table` |
 | Data Store | `catalyst_datastore_row` | `catalyst_datastore_tables`, `catalyst_datastore_table` |
 | API Gateway | `catalyst_api_gateway`, `catalyst_api_gateway_ruleset` | None |
-| Job Scheduling | `catalyst_webhook_cron`, `catalyst_function_cron`, `catalyst_appsail_cron`, `catalyst_circuit_cron` (experimental) | `catalyst_job_pools`, `catalyst_job_pool` |
-| Authentication | `catalyst_auth_user_role` (experimental) | `catalyst_auth_user`, `catalyst_auth_users` |
+| Job Scheduling | `catalyst_webhook_cron`, `catalyst_function_cron`, `catalyst_appsail_cron`, `catalyst_circuit_cron` (experimental) | `catalyst_job_pools`, `catalyst_job_pool`, `catalyst_crons` |
+| Authentication | `catalyst_auth_user_role` (experimental) | `catalyst_current_user`, `catalyst_auth_user`, `catalyst_auth_users` |
 | Cache | None; discovery only | `catalyst_cache_segments` |
 | Legacy File Store | `catalyst_filestore_file` (deprecated) | `catalyst_filestore_folders` (deprecated) |
 

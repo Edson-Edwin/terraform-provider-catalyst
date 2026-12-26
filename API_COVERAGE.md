@@ -2,14 +2,14 @@
 
 This community provider is under development. Source is public; Terraform Registry publication and broad service coverage remain goals. Implemented capabilities are listed below. API availability must be verified separately from the Terraform schema and mock tests.
 
-## Current audit status on 2026-11-24
+## Current audit status on 2026-12-26
 
 Source is public and main CI is operational. Historical billing-blocked and
 pending-hosted-CI statements below describe earlier milestones, not the current
 workflow. Full compatibility/package checks remain separate manual/release gates;
 a successful prose-only main run does not establish a fresh full-suite run.
 
-The [validated operation audit](coverage/README.md) now tracks all 59 inventory
+The [validated operation audit](coverage/README.md) now tracks all 60 inventory
 entries, separating implementation, API contracts, test fixtures and live evidence.
 The inventory remains incomplete: source-reviewed entries are identified separately
 from entries carried forward for further service/field review. See the
@@ -21,15 +21,28 @@ returned `PROJECT_CREATION_NOT_ALLOWED`. Three approved direct API project delet
 succeeded on 2026-11-08; that does not prove creation or Terraform lifecycle support.
 The former `TerraformProviderTests` project was deleted during that cleanup, so
 earlier fixture IDs must be verified or replaced before any new live run.
-`Project-Rainfall` is excluded from destructive testing. This audit stage is offline.
+`Project-Rainfall` is excluded from destructive testing. The [December 26 live run](coverage/live_testing.md) verified discovery and selected managed lifecycles. Both new project creation attempts failed, including HTTP 500 on retry.
 
-The provider now registers 15 resources and 26 data sources. The 59 tracked
-areas include 18 managed subsets, 20 discovery-only areas, and 21 unimplemented
-areas. These additions have offline tests and await live verification.
+The provider now registers 15 resources and 28 data sources. The 60 tracked
+areas include 18 managed subsets, 22 discovery-only areas, and 20 unimplemented
+areas. The December 26 India Development run passed 16 data source checks
+and four resource lifecycles (Function, AppSail, Gateway and its ruleset).
+The regional routing table includes the [UAE endpoints](https://docs.catalyst.zoho.com/en/api/introduction/multi-dc-support/)
+using Zoho's `ae` code. TLS checks passed for 16 API/OAuth hosts. The
+seven-region results below predate that addition.
 
-- `catalyst_circuit_cron` manages pre-defined expression schedules with empty
-  job inputs. Live verification requires a Development Circuit and Circuit pool
+- `catalyst_circuit_cron` manages pre-defined expression, calendar, periodic and one-time
+  schedules with string job parameters. Live verification requires a Development Circuit and Circuit pool
   in an eligible data center. [Zoho scheduling requirements](https://docs.catalyst.zoho.com/en/job-scheduling/getting-started/components-of-job-scheduling/)
+- `data.catalyst_crons` lists pre-defined and dynamic schedules, their enabled status,
+  execution classification, schedule types and target references. [Zoho cron list reference](https://docs.catalyst.zoho.com/en/api/code-reference/job-scheduling/cron/get-all-cron/)
+- Data Store schema discovery now includes optional table/column configuration
+  and searchable-column flags. Slate discovery includes optional app type,
+  framework, runtime, paths and deployment name.
+- AppSail unchanged refreshes use a single verified artifact observation; changed
+  artifacts retain confirmation reads. SmartTrain retains acknowledged creations
+  during delayed visibility, and invalid sensitive JSON diagnostics omit values.
+  See the [engineering quality comparison](coverage/provider_quality_benchmark.md).
 - `data.catalyst_browser_grids` lists or looks up configured grids and returns
   their IDs, names, configuration types and capacity. [Zoho Grid read API](https://docs.catalyst.zoho.com/en/api/code-reference/smartbrowz/browser-grid/list-all-grids/)
 - `data.catalyst_project_import_job` reads an existing CLI or console IaC

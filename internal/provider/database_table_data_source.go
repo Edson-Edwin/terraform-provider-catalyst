@@ -36,7 +36,7 @@ func (d *DatabaseTableDataSource) Metadata(_ context.Context, req datasource.Met
 	resp.TypeName = req.ProviderTypeName + "_" + suffix
 }
 func (d *DatabaseTableDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
-	description := "Read an existing Data Store table and column metadata. schema_json contains table_id, table_name and columns sorted by column_id (column_id, table_id, column_name, data_type, is_mandatory, is_unique, search_index_enabled and max_length). Defaults, creator profiles and row values are excluded. Requires table/column READ access. Table and column creation remain console prerequisites; this data source does not provision schemas."
+	description := "Read an existing Data Store table and column metadata. schema_json contains table_id, table_name, the reported table_scope when available and columns sorted by column_id (column_id, table_id, column_name, data_type, is_mandatory, is_unique, search_index_enabled and max_length). is_read_only, category, column_sequence and decimal_digits appear when returned by Catalyst. Defaults, creator profiles and row values are excluded. Requires table/column READ access. Table and column creation remain console prerequisites; this data source does not provision schemas or report the full per-role permission matrix."
 	if d.nosql {
 		description = "Read an existing NoSQL table's identity, status, primary keys, additional sort keys, TTL settings and index identities/statuses. schema_json contains the allowlisted public metadata fields, excluding items, metrics and creator profiles. Requires NoSQL table READ access. This data source does not create tables, indexes or TTL configuration."
 	}

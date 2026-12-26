@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/Edson-Edwin/terraform-provider-catalyst/internal/catalyst"
-	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -23,12 +22,12 @@ var _ resource.ResourceWithImportState = &DataStoreRowResource{}
 
 type DataStoreRowResource struct{ client *catalyst.Client }
 type dataStoreRowModel struct {
-	RoutingScope types.Object         `tfsdk:"routing_scope"`
-	ID           types.String         `tfsdk:"id"`
-	ProjectID    types.String         `tfsdk:"project_id"`
-	TableID      types.String         `tfsdk:"table_id"`
-	RowID        types.String         `tfsdk:"row_id"`
-	Values       jsontypes.Normalized `tfsdk:"values_json"`
+	RoutingScope types.Object       `tfsdk:"routing_scope"`
+	ID           types.String       `tfsdk:"id"`
+	ProjectID    types.String       `tfsdk:"project_id"`
+	TableID      types.String       `tfsdk:"table_id"`
+	RowID        types.String       `tfsdk:"row_id"`
+	Values       sensitiveJSONValue `tfsdk:"values_json"`
 }
 
 func NewDataStoreRowResource() resource.Resource {
@@ -44,7 +43,7 @@ func (r *DataStoreRowResource) Schema(_ context.Context, _ resource.SchemaReques
 		"project_id":  schema.StringAttribute{Required: true, PlanModifiers: replace, MarkdownDescription: "Existing project ID."},
 		"table_id":    schema.StringAttribute{Required: true, PlanModifiers: replace, MarkdownDescription: "Existing Data Store table ID."},
 		"row_id":      schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, MarkdownDescription: "Server-generated ROWID, preserved as a string."},
-		"values_json": schema.StringAttribute{Required: true, Sensitive: true, CustomType: jsontypes.NormalizedType{}, MarkdownDescription: "Nonempty scalar JSON object of owned application columns, within 256 KiB. System fields are forbidden. Removing a managed field clears it to null."},
+		"values_json": schema.StringAttribute{Required: true, Sensitive: true, CustomType: sensitiveJSONType{}, MarkdownDescription: "Nonempty scalar JSON object of owned application columns, within 256 KiB. System fields are forbidden. Removing a managed field clears it to null."},
 	}}
 }
 func (r *DataStoreRowResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -85,7 +84,7 @@ func (d *dataStoreRowModel) populate(row *catalyst.DataStoreRow) error {
 		return err
 	}
 	if selection == "" || !catalyst.DataStoreValuesEquivalent(selection, value) {
-		d.Values = jsontypes.NewNormalizedValue(value)
+		d.Values = newSensitiveJSONValue(value)
 	}
 	d.RowID = types.StringValue(string(row.ID))
 	d.ID = types.StringValue(d.ProjectID.ValueString() + "/" + d.TableID.ValueString() + "/" + string(row.ID))

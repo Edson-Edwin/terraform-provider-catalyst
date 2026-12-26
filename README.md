@@ -2,7 +2,7 @@
 
 The Catalyst provider lets Terraform manage supported [Zoho Catalyst](https://catalyst.zoho.com/) application infrastructure. Each user supplies their own OAuth credentials and selects a data center and environment.
 
-This is a community provider, not an official Zoho or HashiCorp product. It is under development and is **not yet available from the public Terraform Registry**. The current implementation registers **15 resource types and 26 data source types**; some capabilities are experimental or deprecated. These counts do not represent complete Catalyst service coverage.
+This is a community provider, not an official Zoho or HashiCorp product. It is under development and is **not yet available from the public Terraform Registry**. The current implementation registers **15 resource types and 28 data source types**; some capabilities are experimental or deprecated. These counts do not represent complete Catalyst service coverage.
 
 - [Provider documentation and configuration](docs/index.md)
 - **[Trial guide for testers](examples/quickstart/README.md)** — start here to check and try the provider.
@@ -11,8 +11,9 @@ This is a community provider, not an official Zoho or HashiCorp product. It is u
 - [Project ownership and recovery](docs/guides/project_management.md)
 - [Function deployment and verification](docs/guides/function_management.md)
 - [All-services example](examples/all_services/) and [full-stack website example](examples/full_stack/)
-- [Implementation status and verification evidence](API_COVERAGE.md)
+- [Implementation status](API_COVERAGE.md) and [live acceptance results](coverage/live_testing.md)
 - [Prioritized roadmap](docs/guides/provider_roadmap.md) and [operation audit](coverage/README.md)
+- [Engineering quality and performance comparison](coverage/provider_quality_benchmark.md)
 - [Contributing](CONTRIBUTING.md), [release process](RELEASING.md) and [changelog](CHANGELOG.md)
 - [Support](.github/SUPPORT.md) and [security reporting](SECURITY.md)
 
@@ -22,7 +23,7 @@ Testers can use the public source preview now. Install Go 1.25.8 or newer,
 Terraform 1.13 or newer and Python 3.9 or newer, then run:
 
 ```sh
-git clone https://github.com/Edson-Edwin/terraform-provider-catalyst.git
+git clone --branch development https://github.com/Edson-Edwin/terraform-provider-catalyst.git
 cd terraform-provider-catalyst
 python3 scripts/try-provider.py check
 ```
@@ -109,13 +110,13 @@ verified TLS 1.2 or newer and block redirects; see [regional security policies](
 | NoSQL | Configuration items and existing table/index metadata |
 | Data Store | Configuration rows and existing table/column metadata |
 | API Gateway | Enable/disable and complete ruleset ownership; supported Function/client targets and authentication modes |
-| Job Scheduling | Webhook, Job Function and AppSail schedules, experimental Circuit expression schedules, and pool discovery |
+| Job Scheduling | Webhook, Job Function and AppSail schedules, experimental Circuit schedules and parameters, plus cron and pool discovery |
 | Projects | Discovery, experimental IaC import job lookup, and experimental project creation/deletion with deletion protection |
-| Authentication | Exact-ID and paged user access metadata, plus experimental existing-user role assignment |
+| Authentication | Current-user, exact-ID and paged user access metadata, plus experimental existing-user role assignment |
 | Cache | Existing segment discovery only |
 | File Store | Deprecated file management and folder discovery for legacy projects |
 
-Existing tables, schemas, buckets, job pools, roles and permissions are prerequisites. Containers, custom domains, Production promotion, Authentication setup and Connections provisioning are not implemented. Project creation has no successful live lifecycle verification: the tested India OAuth context was rejected with a CLI-version message, while the inspected official CLI uses console-assisted creation. A supported non-interactive route needs vendor clarification; see [project creation limits](docs/guides/project_management.md#unblock-live-project-creation). User-role assignment and Gateway client routes also retain verification limits. See the [service expansion guide](docs/guides/service_expansion.md) for the precise boundaries.
+Existing tables, schemas, buckets, job pools, roles and permissions are prerequisites. Containers, custom domains, Production promotion, Authentication setup and Connections provisioning are not implemented. Project creation has no successful live lifecycle verification: the India Development recheck on December 26, 2026 failed twice, including an HTTP 500 response on retry. The inspected official CLI uses console-assisted creation. A supported non-interactive route needs vendor clarification; see [project creation limits](docs/guides/project_management.md#unblock-live-project-creation). User-role assignment and Gateway client routes also retain verification limits. See the [service expansion guide](docs/guides/service_expansion.md) for the precise boundaries.
 
 File Store is deprecated. New storage examples use Stratus; legacy migrations and permission changes must be planned separately. See the [File Store resource](docs/resources/filestore_file.md) for the recorded vendor notice and limitations.
 

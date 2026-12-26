@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "reviewed": "2026-11-24",
+  "reviewed": "2026-12-19",
   "inventory_complete": false,
   "scope": "Operation states describe the existing Terraform implementation, not API availability or live verification. API classifications can cover read operations only. inventory_only entries retain historical notes and still need a fresh service/field contract audit. No coverage percentage or complete service claim is made.",
   "capabilities": [
@@ -16,7 +16,7 @@
         "delete": "implemented",
         "import": "implemented"
       },
-      "evidence": "Offline Terraform lifecycle passes. Creation returned HTTP 400 PROJECT_CREATION_NOT_ALLOWED in the 2026-11-01 India CLI OAuth recheck. Three separately authorized direct API deletions succeeded on 2026-11-08; no full Terraform create/delete lifecycle is established.",
+      "evidence": "Offline Terraform lifecycle passes. Creation returned HTTP 400 PROJECT_CREATION_NOT_ALLOWED in the 2026-11-01 India CLI OAuth recheck. Three separately authorized direct API deletions succeeded on 2026-11-08; no full Terraform create/delete lifecycle is established. Both India Development attempts on 2026-12-26 failed, with HTTP 500 on retry. No generated project was listed after the attempts. Existing project reads passed.",
       "blockers": [
         "account_eligibility",
         "api_contract",
@@ -156,24 +156,98 @@
         "delete": "implemented",
         "import": "implemented"
       },
-      "evidence": "The documented Circuit target contract is implemented for pre-defined expression schedules with empty inputs. Offline Terraform tests cover create, read, import, same-ID update, stable plan and confirmed deletion.",
+      "evidence": "The REST Circuit target supports the shared schedule modes. The cron inventory example includes string job_meta.params for a Circuit target. Offline Terraform lifecycle tests exercise schedule transitions, input changes/clearing, create/import/same-ID update/stable plan and confirmed deletion.",
       "blockers": [
         "live_fixture",
         "live_verification"
       ],
-      "next_action": "Run the disabled lifecycle in an eligible Development project with an existing Circuit and Circuit pool. Zoho lists India, EU, AU and CA as unavailable.",
+      "next_action": "Run the disabled lifecycle in an eligible Development project with an existing Circuit and Circuit pool. Zoho Circuits documentation excludes all non-US regions; the scheduling guide specifically excludes India, EU, AU and CA.",
       "sources": [
         "coverage/capabilities.json",
         "internal/provider/circuit_cron_resource.go",
         "internal/provider/circuit_cron_resource_test.go",
         "https://docs.catalyst.zoho.com/en/api/code-reference/job-scheduling/cron/create-cron/create-cron-cron-exp/",
         "https://docs.catalyst.zoho.com/en/api/code-reference/job-scheduling/cron/update-cron/update-cron-cron-expressions/",
-        "https://docs.catalyst.zoho.com/en/job-scheduling/getting-started/components-of-job-scheduling/"
+        "https://docs.catalyst.zoho.com/en/job-scheduling/getting-started/components-of-job-scheduling/",
+        "https://docs.catalyst.zoho.com/en/api/code-reference/job-scheduling/cron/create-cron/create-one-time-cron/",
+        "https://docs.catalyst.zoho.com/en/api/code-reference/job-scheduling/cron/get-all-cron/",
+        "https://docs.catalyst.zoho.com/en/serverless/help/circuits/introduction/"
       ],
       "remaining_gaps": [
-        "live OAuth and eligible Circuit fixture",
-        "calendar, periodic and one-time schedule forms",
-        "Circuit test cases and custom job input round-trip"
+        "live OAuth and eligible Circuit fixture for all schedule modes and string inputs",
+        "non-string Circuit inputs and live US scheduling verification"
+      ]
+    },
+    {
+      "id": "scheduling.cron_inventory",
+      "priority": "P2",
+      "review": "source_reviewed",
+      "api_contract": "documented",
+      "operations": {
+        "create": "not_implemented",
+        "read": "implemented",
+        "update": "not_implemented",
+        "delete": "not_implemented",
+        "import": "not_implemented"
+      },
+      "evidence": "The documented cron list GET returns cron metadata including pre-defined and dynamic execution classifications. Offline client and Terraform protocol tests verify projection, sorting, parent identity, duplicate rejection, empty inventory and denied responses. India Development returned a successful empty inventory on 2026-12-26.",
+      "blockers": [
+        "api_contract",
+        "implementation",
+        "live_fixture",
+        "live_verification"
+      ],
+      "next_action": "Run live discovery for a project with existing pre-defined and dynamic schedules and compare the exact IDs and status against the console; schedule management is tracked in target-specific capabilities.",
+      "sources": [
+        "internal/catalyst/cron_inventory.go",
+        "internal/provider/crons_data_source.go",
+        "https://docs.catalyst.zoho.com/en/api/code-reference/job-scheduling/cron/get-all-cron/"
+      ],
+      "remaining_gaps": [
+        "live list response and pagination limits",
+        "any persistent schedule forms outside target-specific management"
+      ],
+      "read_fields": [
+        {
+          "api_field": "id",
+          "data_source": "catalyst_crons",
+          "attribute": "crons.id"
+        },
+        {
+          "api_field": "cron_name",
+          "data_source": "catalyst_crons",
+          "attribute": "crons.name"
+        },
+        {
+          "api_field": "cron_type",
+          "data_source": "catalyst_crons",
+          "attribute": "crons.schedule_type"
+        },
+        {
+          "api_field": "cron_execution_type",
+          "data_source": "catalyst_crons",
+          "attribute": "crons.execution_type"
+        },
+        {
+          "api_field": "cron_status",
+          "data_source": "catalyst_crons",
+          "attribute": "crons.enabled"
+        },
+        {
+          "api_field": "job_meta.target_type",
+          "data_source": "catalyst_crons",
+          "attribute": "crons.target_type"
+        },
+        {
+          "api_field": "job_meta.jobpool_id",
+          "data_source": "catalyst_crons",
+          "attribute": "crons.job_pool_id"
+        },
+        {
+          "api_field": "job_meta.target_details.id or job_meta.target_id",
+          "data_source": "catalyst_crons",
+          "attribute": "crons.target_id"
+        }
       ]
     },
     {
@@ -330,7 +404,7 @@
         "delete": "not_implemented",
         "import": "not_implemented"
       },
-      "evidence": "The official help describes schema creation in the console. The provider reads existing metadata.",
+      "evidence": "The official help describes schema creation in the console. The provider reads existing metadata. The reported table_scope is included when present; optional field mapping is verified offline.",
       "blockers": [
         "api_contract",
         "implementation"
@@ -339,9 +413,13 @@
       "sources": [
         "coverage/capabilities.json",
         "docs/guides/service_expansion.md",
-        "https://docs.catalyst.zoho.com/en/cloud-scale/help/data-store/tables/"
+        "https://docs.catalyst.zoho.com/en/cloud-scale/help/data-store/tables/",
+        "https://docs.catalyst.zoho.com/en/api/code-reference/cloud-scale/data-store/get-all-columns-metadata/",
+        "internal/catalyst/datastore_metadata.go"
       ],
-      "remaining_gaps": []
+      "remaining_gaps": [
+        "live verification of newly projected optional metadata"
+      ]
     },
     {
       "id": "datastore.column",
@@ -355,7 +433,7 @@
         "delete": "not_implemented",
         "import": "not_implemented"
       },
-      "evidence": "The official help describes adding columns in the console. The provider reads existing column metadata.",
+      "evidence": "The official help describes adding columns in the console. The provider reads existing column metadata. Optional column sequence, category, read-only status and decimal digits are mapped and tested offline.",
       "blockers": [
         "api_contract",
         "implementation"
@@ -364,9 +442,13 @@
       "sources": [
         "coverage/capabilities.json",
         "docs/guides/service_expansion.md",
-        "https://docs.catalyst.zoho.com/en/cloud-scale/help/data-store/tables/"
+        "https://docs.catalyst.zoho.com/en/cloud-scale/help/data-store/tables/",
+        "https://docs.catalyst.zoho.com/en/api/code-reference/cloud-scale/data-store/get-all-columns-metadata/",
+        "internal/catalyst/datastore_metadata.go"
       ],
-      "remaining_gaps": []
+      "remaining_gaps": [
+        "live verification of newly projected optional metadata"
+      ]
     },
     {
       "id": "datastore.table_permission",
@@ -433,7 +515,7 @@
         "delete": "not_implemented",
         "import": "not_implemented"
       },
-      "evidence": "The vendor documents a search index toggle on a Data Store column. That does not establish a distinct general-purpose index resource or a public management API.",
+      "evidence": "The vendor documents a search index toggle on a Data Store column. That does not establish a distinct general-purpose index resource or a public management API. Existing searchable-column metadata is tracked under search.configuration.",
       "blockers": [
         "api_contract",
         "implementation"
@@ -717,7 +799,7 @@
         "delete": "implemented",
         "import": "implemented"
       },
-      "evidence": "Zoho documents additional languages and Function types. The provider currently manages the recorded Node.js subset. Additional deploy, configuration and artifact readback contracts need tests.",
+      "evidence": "Zoho documents additional languages and Function types. The provider currently manages the recorded Node.js subset. Additional deploy, configuration and artifact readback contracts need tests. On 2026-12-26 India Development passed BasicIO deployment, Node 22 to 24 update, import, code and configuration changes, repeat plan and deletion.",
       "blockers": [
         "live_fixture",
         "live_verification"
@@ -746,7 +828,7 @@
         "delete": "implemented",
         "import": "implemented"
       },
-      "evidence": "The CLI documents an OCI deployment flow. The earlier test did not establish repeatable configuration and artifact readback. The provider manages the recorded managed-runtime ZIP subset.",
+      "evidence": "The CLI documents an OCI deployment flow. The earlier test did not establish repeatable configuration and artifact readback. The provider manages the recorded managed-runtime ZIP subset. On 2026-12-26 India Development passed Node 22 create, import, configuration and code changes, repeat plan and cleanup.",
       "blockers": [
         "live_fixture",
         "live_verification"
@@ -776,7 +858,7 @@
         "delete": "reset_on_destroy",
         "import": "implemented"
       },
-      "evidence": "Historical India Development subset recorded in coverage/capabilities.json; no live execution in this audit. The scope and limits of that evidence remain in the inventory note. The schema owns the complete custom ruleset, validates supported targets and scopes, and rejects unsupported settings. Client-route live evidence remains open.",
+      "evidence": "On 2026-12-26 the ten-step India Development rerun verified Gateway and ruleset import, update, authentication settings, Advanced I/O, empty migration and baseline restoration. The schema owns the complete custom ruleset, validates supported targets and scopes, and rejects unsupported settings. Client-route live evidence remains open.",
       "blockers": [
         "live_fixture",
         "live_verification"
@@ -1095,7 +1177,7 @@
         "delete": "not_implemented",
         "import": "not_implemented"
       },
-      "evidence": "The provider reads Slate app identities via the CLI's list endpoint. Configuration, environment variables and creator profiles are omitted.",
+      "evidence": "The provider reads Slate app identities and optional app_type, framework, node_runtime, build_path, root_path and deployment_name via the CLI list endpoint. Missing fields remain null. Commands, environment variables and creator profiles are omitted. India Development list verification passed on 2026-12-26. Field checks still require a populated fixture.",
       "blockers": [
         "api_contract",
         "implementation",
@@ -1107,11 +1189,12 @@
         "https://github.com/catalystbyzoho/zcatalyst-cli/blob/ed1eef8f32f870201c2a3c72b607318ca11a0861/src/endpoints/lib/slate.ts",
         "https://github.com/catalystbyzoho/zcatalyst-cli/blob/ed1eef8f32f870201c2a3c72b607318ca11a0861/src/util_modules/config/lib/slate.ts",
         "https://docs.catalyst.zoho.com/en/slate/help/deploy-from-cli/",
-        "internal/catalyst/inventory.go"
+        "internal/catalyst/inventory.go",
+        "internal/catalyst/slate.go"
       ],
       "remaining_gaps": [
         "live read verification",
-        "app configuration readback including defaults",
+        "live optional configuration field/default verification",
         "stable update/delete/activation contract"
       ],
       "read_fields": [
@@ -1124,6 +1207,36 @@
           "api_field": "name",
           "data_source": "catalyst_slate_apps",
           "attribute": "apps.name"
+        },
+        {
+          "api_field": "app_type",
+          "data_source": "catalyst_slate_apps",
+          "attribute": "apps.app_type"
+        },
+        {
+          "api_field": "app_config.framework",
+          "data_source": "catalyst_slate_apps",
+          "attribute": "apps.framework"
+        },
+        {
+          "api_field": "app_config.node_runtime",
+          "data_source": "catalyst_slate_apps",
+          "attribute": "apps.node_runtime"
+        },
+        {
+          "api_field": "app_config.build_path",
+          "data_source": "catalyst_slate_apps",
+          "attribute": "apps.build_path"
+        },
+        {
+          "api_field": "app_config.root_path",
+          "data_source": "catalyst_slate_apps",
+          "attribute": "apps.root_path"
+        },
+        {
+          "api_field": "app_config.deployment_name",
+          "data_source": "catalyst_slate_apps",
+          "attribute": "apps.deployment_name"
         }
       ]
     },
@@ -1249,26 +1362,39 @@
       "id": "search.configuration",
       "priority": "P3",
       "review": "source_reviewed",
-      "api_contract": "unknown",
+      "api_contract": "documented",
       "operations": {
         "create": "not_implemented",
-        "read": "not_implemented",
+        "read": "implemented",
         "update": "not_implemented",
         "delete": "not_implemented",
         "import": "not_implemented"
       },
-      "evidence": "Zoho describes enabling search on Data Store columns. This configuration depends on the schema management contract.",
+      "evidence": "Documented Data Store column metadata includes search_index_enabled; the existing schema_json discovery exposes the flag. The provider does not manage searchable columns or search service configuration.",
       "blockers": [
         "api_contract",
-        "implementation"
+        "implementation",
+        "live_fixture",
+        "live_verification"
       ],
-      "next_action": "Audit searchable column settings together with the Data Store schema.",
+      "next_action": "Verify the reported column flags in a disposable project and establish supported search/index settings writes.",
       "sources": [
-        "coverage/capabilities.json",
-        "docs/guides/service_expansion.md",
-        "https://docs.catalyst.zoho.com/en/faq/cloud-scale/search-in-catalyst/"
+        "https://docs.catalyst.zoho.com/en/api/code-reference/cloud-scale/data-store/get-all-columns-metadata/",
+        "https://docs.catalyst.zoho.com/en/faq/cloud-scale/search-in-catalyst/",
+        "internal/catalyst/datastore_metadata.go",
+        "internal/provider/database_table_data_source_test.go"
       ],
-      "remaining_gaps": []
+      "remaining_gaps": [
+        "live field verification and search configuration write contract",
+        "separately owned index definition lifecycle"
+      ],
+      "read_fields": [
+        {
+          "api_field": "columns[].search_index_enabled",
+          "data_source": "catalyst_datastore_table",
+          "attribute": "schema_json"
+        }
+      ]
     },
     {
       "id": "zia.persistent_configuration_audit",
@@ -1543,7 +1669,7 @@
         "delete": "not_implemented",
         "import": "not_implemented"
       },
-      "evidence": "Exact user lookup already exposes allowlisted access metadata. Zoho documents signup and user deletion. Adding a user to an existing application organization takes a ZAAID. Neither create route has been verified for Terraform ownership. The page data source uses the official offset/count route and omits profiles.",
+      "evidence": "Exact user lookup already exposes allowlisted access metadata. Zoho documents signup and user deletion. Adding a user to an existing application organization takes a ZAAID. Neither create route has been verified for Terraform ownership. The page data source uses the official offset/count route and omits profiles. The current-user lookup handles an explicit null application user and projects allowlisted access metadata. India Development on 2026-12-26 verified the paged lookup and explicit null current user with CLI OAuth. A linked application identity remains unverified.",
       "blockers": [
         "api_contract",
         "implementation",
@@ -1557,7 +1683,9 @@
         "internal/provider/auth_user_data_source.go",
         "coverage/catalog_review.md",
         "https://docs.catalyst.zoho.com/en/api/code-reference/cloud-scale/authentication/get-all-users/",
-        "internal/catalyst/auth_users.go"
+        "internal/catalyst/auth_users.go",
+        "https://docs.catalyst.zoho.com/en/api/code-reference/cloud-scale/authentication/get-current-user/",
+        "internal/catalyst/current_user.go"
       ],
       "remaining_gaps": [
         "signup/invitation lifecycle",
@@ -1610,6 +1738,36 @@
           "api_field": "status",
           "data_source": "catalyst_auth_users",
           "attribute": "users.status"
+        },
+        {
+          "api_field": "user_id",
+          "data_source": "catalyst_current_user",
+          "attribute": "user_id"
+        },
+        {
+          "api_field": "role_details.role_id",
+          "data_source": "catalyst_current_user",
+          "attribute": "role_id"
+        },
+        {
+          "api_field": "role_details.role_name",
+          "data_source": "catalyst_current_user",
+          "attribute": "role_name"
+        },
+        {
+          "api_field": "user_type",
+          "data_source": "catalyst_current_user",
+          "attribute": "user_type"
+        },
+        {
+          "api_field": "status",
+          "data_source": "catalyst_current_user",
+          "attribute": "status"
+        },
+        {
+          "api_field": "data",
+          "data_source": "catalyst_current_user",
+          "attribute": "user_available"
         }
       ]
     },
@@ -1759,7 +1917,7 @@
         "delete": "not_implemented",
         "import": "not_implemented"
       },
-      "evidence": "The CLI lists environment metadata by project. The provider reads IDs, names and optional status, type and default flag without exporting keys or block reasons.",
+      "evidence": "The CLI lists environment metadata by project. The provider reads IDs, names and optional status, type and default flag without exporting keys or block reasons. India Development environment discovery passed on 2026-12-26.",
       "blockers": [
         "api_contract",
         "implementation",
@@ -1870,7 +2028,7 @@
         "delete": "not_implemented",
         "import": "not_implemented"
       },
-      "evidence": "The official CLI lists organizations. The provider projects IDs, names and the optional default flag with offline verification.",
+      "evidence": "The official CLI lists organizations. The provider projects IDs, names and the optional default flag with offline verification. India CLI OAuth list verification passed on 2026-12-26.",
       "blockers": [
         "api_contract",
         "implementation",

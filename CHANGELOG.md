@@ -1,4 +1,4 @@
-## 0.1.0 (Unreleased)
+## 0.1.0-alpha.1 (2026-12-26)
 
 BREAKING CHANGES:
 
@@ -7,6 +7,14 @@ BREAKING CHANGES:
 - Invisible projects are retained with an error instead of automatically removed and recreated. After independently confirming external deletion, remove only the exact Terraform binding to authorize a replacement. Delete preflight no longer treats a missing project as success.
 
 FEATURES:
+
+- Add UAE (`ae`) routing for Catalyst, OAuth and Stratus. Confirm Gateway rule clearing with three consecutive empty reads when Catalyst reports a completed zero-rule migration.
+- Discover the current application user with `catalyst_current_user`. An explicit null user from Catalyst now yields `user_available = false`.
+- Verify signed packages against an explicit version and trusted signing fingerprint before running Terraform. Support local signing after hosted source and package checks.
+- Add a disposable SmartTrain acceptance test and record [India Development live results](coverage/live_testing.md), including unsuccessful project creation.
+
+- Extend experimental Circuit schedules to calendar, periodic and one-time modes with string job parameters. Add pre-defined and dynamic cron discovery and expand Data Store and Slate configuration discovery.
+- Reduce unchanged AppSail refresh requests and artifact downloads while retaining confirmation of drift. Preserve acknowledged SmartTrain creations during delayed visibility and isolate SmartTrain registration from other deployments. Redact malformed sensitive JSON diagnostics.
 
 - Add experimental Circuit expression schedules and HTTPS-based ConvoKraft SmartTrain material management, with offline Terraform lifecycle coverage.
 - Read SmartBrowz Browser Grid configuration and existing Catalyst IaC import jobs, including the resulting project ID when an import completes. These data sources have offline verification.

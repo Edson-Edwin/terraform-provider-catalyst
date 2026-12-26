@@ -3,12 +3,12 @@
 page_title: "Catalyst: catalyst_slate_apps"
 subcategory: "Slate"
 description: |-
-  List existing Slate app identities using the official CLI's Slate API. Requires ZohoCatalyst.Slate.app.READ and project access. Reads IDs and names. App configuration, environment variables and build logs are omitted. Verified offline. Results are sorted lexicographically by ID. An empty project returns an empty list; denied access or malformed responses return an error.
+  List existing Slate apps using the official CLI's Slate API. Requires ZohoCatalyst.Slate.app.READ and project access. Optional app configuration fields are null when Catalyst omits them. Results are sorted lexicographically by ID. Commands, environment variables, build logs and user profiles are omitted. Verified offline.
 ---
 
 # Data Source: catalyst_slate_apps
 
-List existing Slate app identities using the official CLI's Slate API. Requires `ZohoCatalyst.Slate.app.READ` and project access. Reads IDs and names. App configuration, environment variables and build logs are omitted. Verified offline. Results are sorted lexicographically by ID. An empty project returns an empty list; denied access or malformed responses return an error.
+List existing Slate apps using the official CLI's Slate API. Requires `ZohoCatalyst.Slate.app.READ` and project access. Optional app configuration fields are null when Catalyst omits them. Results are sorted lexicographically by ID. Commands, environment variables, build logs and user profiles are omitted. Verified offline.
 
 -> **Note:** This data source reads existing infrastructure. It does not create
 or modify the service. Select the matching project, data center and environment.
@@ -42,15 +42,21 @@ output "slate_apps" {
 
 ## Attribute Reference
 
-- `apps` (Attributes List) Existing infrastructure, sorted by ID. (see [below for nested schema](#nestedatt--apps))
+- `apps` (Attributes List) Existing Slate apps sorted lexicographically by ID. An empty project returns an empty list. (see [below for nested schema](#nestedatt--apps))
 
 <a id="nestedatt--apps"></a>
 ### Nested Schema for `apps`
 
 Read-Only:
 
-- `id` (String) Numeric ID represented as a string without loss of precision.
+- `app_type` (String) App type reported by Catalyst.
+- `build_path` (String) Configured build output path.
+- `deployment_name` (String) Configured deployment name.
+- `framework` (String) Configured application framework.
+- `id` (String) Numeric app ID represented as a string without loss of precision.
 - `name` (String) Name reported by Catalyst.
+- `node_runtime` (String) Configured Node.js runtime.
+- `root_path` (String) Configured application root path.
 
 ## Related Documentation
 

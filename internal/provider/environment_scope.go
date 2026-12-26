@@ -23,6 +23,11 @@ type environmentResource interface {
 	resource.ResourceWithValidateConfig
 }
 
+// Some service contracts have narrower regional or environment availability than the provider.
+type resourceRoutingValidator interface {
+	validateRoutingScope(dataCenter, environment string, diags *diag.Diagnostics)
+}
+
 type environmentScopedResource struct {
 	inner  environmentResource
 	client *catalyst.Client
@@ -121,6 +126,17 @@ func (r *environmentScopedResource) ModifyPlan(ctx context.Context, req resource
 	scope := r.check(ctx, req.State, true, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() || req.Plan.Raw.IsNull() {
 		return
+	}
+	if validator, ok := r.inner.(resourceRoutingValidator); ok {
+		dc, env, _, err := r.client.ResourceRoutingScope()
+		if err != nil {
+			resp.Diagnostics.AddError("Invalid resource routing", err.Error())
+			return
+		}
+		validator.validateRoutingScope(dc, env, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 	}
 	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("routing_scope"), scope)...)
 }

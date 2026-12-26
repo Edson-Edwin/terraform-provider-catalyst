@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -267,9 +270,132 @@ func TestAppSailStableRefreshRejectsAStaleReplica(t *testing.T) {
 		writeResponse(t, w, fmt.Sprintf(`{"status":"success","data":{"id":"123","name":"example","stack":"java25","deployment_type":"javase","url":"https://example.invalid","configuration":{"memory":%d,"startup_command":"java -jar website.jar","port":9000,"catalyst_auth":true,"login_redirect":"/home"}}}`, memory))
 	})
 	c.wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
-	got, hash, err := c.ReadStableAppSailDeployment(t.Context(), "456", "123")
+	got, hash, err := c.ReadStableAppSailDeployment(t.Context(), "456", "123", nil, "")
 	if err != nil || got == nil || got.Configuration.Memory != 256 || got.Platform != "javase" || got.Configuration.LoginRedirect != "/home" || len(hash) != 64 || reads != 5 || downloads != 5 {
 		t.Fatalf("stale refresh was not reconciled: reads=%d downloads=%d error=%v", reads, downloads, err)
+	}
+}
+
+func TestAppSailStableRefreshSavedSnapshot(t *testing.T) {
+	artifact := "PK\x03\x04fixture"
+	driftedArtifact := "PK\x03\x04changed"
+	if len(artifact) != len(driftedArtifact) {
+		t.Fatal("artifact drift fixture must preserve byte length")
+	}
+	digest := sha256.Sum256([]byte(artifact))
+	savedHash := hex.EncodeToString(digest[:])
+	auth := true
+	saved := AppSailDeployment{AppSailMetadata: AppSailMetadata{ID: "123", Name: "example", Stack: "java25", Platform: "javase", URL: "https://example.invalid"}, Configuration: AppSailConfiguration{Command: "java -jar website.jar", LoginRedirect: "/", Port: 9000, Auth: &auth, Memory: 256}}
+	saved.Configuration.Environment.Variables = map[string]string{"MODE": "test"}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*AppSailDeployment)
+	}{
+		{name: "unchanged"},
+		{name: "same-size artifact drift"},
+		{name: "name drift", mutate: func(d *AppSailDeployment) { d.Name = "changed" }},
+		{name: "stack drift", mutate: func(d *AppSailDeployment) { d.Stack = "java21" }},
+		{name: "platform drift", mutate: func(d *AppSailDeployment) { d.Platform = "war" }},
+		{name: "URL drift", mutate: func(d *AppSailDeployment) { d.URL = "https://changed.invalid" }},
+		{name: "memory drift", mutate: func(d *AppSailDeployment) { d.Configuration.Memory = 128 }},
+		{name: "command drift", mutate: func(d *AppSailDeployment) { d.Configuration.Command = "java -jar changed.jar" }},
+		{name: "redirect drift", mutate: func(d *AppSailDeployment) { d.Configuration.LoginRedirect = "/home" }},
+		{name: "port drift", mutate: func(d *AppSailDeployment) { d.Configuration.Port = 8080 }},
+		{name: "auth drift", mutate: func(d *AppSailDeployment) { disabled := false; d.Configuration.Auth = &disabled }},
+		{name: "environment drift", mutate: func(d *AppSailDeployment) {
+			d.Configuration.Environment.Variables = map[string]string{"MODE": "changed"}
+		}},
+		{name: "transient first observation"},
+		{name: "import"},
+		{name: "incomplete saved auth"},
+		{name: "incomplete saved environment"},
+		{name: "incomplete saved URL"},
+		{name: "denied metadata"},
+		{name: "denied artifact"},
+		{name: "cancelled drift"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prior := saved
+			current := saved
+			if tc.mutate != nil {
+				tc.mutate(&current)
+			}
+			wantArtifact := artifact
+			if tc.name == "same-size artifact drift" || tc.name == "cancelled drift" {
+				wantArtifact = driftedArtifact
+			}
+			reads, downloads, waits := 0, 0, 0
+			client, err := New(Config{AccessToken: "test"}, &http.Client{Transport: retryTransport(func(req *http.Request) (*http.Response, error) {
+				status := http.StatusOK
+				body := wantArtifact
+				if strings.HasSuffix(req.URL.Path, "/download") {
+					downloads++
+					if tc.name == "denied artifact" {
+						status, body = http.StatusForbidden, "server-secret"
+					}
+				} else {
+					reads++
+					observed := current
+					if tc.name == "transient first observation" && reads == 1 {
+						observed.Configuration.Memory = 128
+					}
+					payload, err := json.Marshal(map[string]any{"status": "success", "data": observed})
+					if err != nil {
+						return nil, err
+					}
+					body = string(payload)
+					if tc.name == "denied metadata" {
+						status, body = http.StatusForbidden, "server-secret"
+					}
+				}
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.wait = func(ctx context.Context, _ time.Duration) error {
+				waits++
+				if tc.name == "cancelled drift" {
+					return context.Canceled
+				}
+				return ctx.Err()
+			}
+			priorSnapshot := &prior
+			switch tc.name {
+			case "import":
+				priorSnapshot = nil
+			case "incomplete saved auth":
+				prior.Configuration.Auth = nil
+			case "incomplete saved environment":
+				prior.Configuration.Environment.Variables = nil
+			case "incomplete saved URL":
+				prior.URL = ""
+			}
+			got, hash, err := client.ReadStableAppSailDeployment(t.Context(), "456", "123", priorSnapshot, savedHash)
+			if tc.name == "cancelled drift" || strings.HasPrefix(tc.name, "denied") {
+				if err == nil || got != nil || hash != "" || strings.Contains(err.Error(), "server-secret") {
+					t.Fatal("failed observation returned state or leaked response content")
+				}
+				if tc.name == "cancelled drift" && !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancellation was not propagated: %v", err)
+				}
+				return
+			}
+			wantDigest := sha256.Sum256([]byte(wantArtifact))
+			if err != nil || got == nil || !reflect.DeepEqual(*got, current) || hash != hex.EncodeToString(wantDigest[:]) {
+				t.Fatalf("refresh failed to return the confirmed snapshot: %v", err)
+			}
+			wantReads := 3
+			switch tc.name {
+			case "unchanged":
+				wantReads = 1
+			case "transient first observation":
+				wantReads = 4
+			}
+			if reads != wantReads || downloads != wantReads || waits != wantReads-1 {
+				t.Fatalf("observations: reads=%d, downloads=%d, waits=%d, want=%d observations", reads, downloads, waits, wantReads)
+			}
+		})
 	}
 }
 func TestAppSailLoginRedirectValidation(t *testing.T) {

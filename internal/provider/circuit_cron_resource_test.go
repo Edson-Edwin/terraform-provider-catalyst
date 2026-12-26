@@ -39,10 +39,14 @@ func TestCircuitCronLifecycle(t *testing.T) {
 			if err := json.NewDecoder(req.Body).Decode(&desired); err != nil {
 				return nil, err
 			}
+			expectedZone := "GMT"
+			if desired.Type == "Periodic" {
+				expectedZone = ""
+			}
 			if desired.Job.TargetType != "Circuit" || desired.Job.PoolID != "456" || desired.Job.URL != "" ||
-				desired.Job.SourceType != "Cron" || desired.Job.Params == nil || len(desired.Job.Params) != 0 ||
-				desired.Schedule.Timezone != "GMT" || desired.Enabled == nil || *desired.Enabled {
-				t.Errorf("unexpected Circuit cron request: %+v", desired)
+				desired.Job.SourceType != "Cron" || desired.Job.Params == nil ||
+				desired.Schedule.Timezone != expectedZone || desired.Enabled == nil || *desired.Enabled {
+				t.Error("unexpected Circuit cron request")
 			}
 			if req.Method == "POST" {
 				creates++
@@ -52,9 +56,15 @@ func TestCircuitCronLifecycle(t *testing.T) {
 				desired.ID = "900"
 			} else {
 				updates++
-				if desired.ID != "900" || desired.Job.TargetID != "9007199254740993124" || desired.Expression != "30 9 * * *" {
-					t.Error("invalid update identity or expression")
+				if desired.ID != "900" || desired.Job.TargetID != "9007199254740993124" {
+					t.Error("invalid update identity")
 				}
+			}
+			if desired.Type == "OneTime" {
+				if desired.EndTime != 0 || desired.Schedule.TimeOfExecution == nil {
+					t.Error("one-time requests must include execution time and omit recurring end time")
+				}
+				desired.EndTime = -1
 			}
 			desired.Detail = desired.Schedule
 			desired.Job.TargetDetails = &struct {
@@ -83,19 +93,53 @@ func TestCircuitCronLifecycle(t *testing.T) {
 	})}}
 	initial := circuitCronConfig("123", "456", "9007199254740993123", "tf_circuit_schedule", "0 9 * * *", 1893456000)
 	updated := circuitCronConfig("123", "456", "9007199254740993124", "tf_circuit_schedule", "30 9 * * *", 1893456000)
+	withParams := circuitCronWithParams(updated)
+	variants := circuitCronScheduleVariants(withParams, 1893456000)
+	steps := []resource.TestStep{
+		{Config: initial, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "enabled", "false"), resource.TestCheckResourceAttr(address, "circuit_id", "9007199254740993123"))},
+		{ResourceName: address, ImportState: true, ImportStateId: "123/900", ImportStateVerify: true},
+		{Config: withParams, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "id", "900"), resource.TestCheckResourceAttr(address, "params.message", "fixture"))},
+	}
+	for _, variant := range variants {
+		steps = append(steps,
+			resource.TestStep{Config: variant.config, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "id", "900"), resource.TestCheckResourceAttr(address, variant.attribute, variant.expected))},
+			resource.TestStep{ResourceName: address, ImportState: true, ImportStateId: "123/900", ImportStateVerify: true},
+			resource.TestStep{Config: variant.config, PlanOnly: true})
+	}
+	steps = append(steps, resource.TestStep{Config: updated, Check: resource.TestCheckResourceAttr(address, "params.%", "0")}, resource.TestStep{Config: updated, PlanOnly: true})
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: map[string]func() (tfprotov6.ProviderServer, error){"catalyst": providerserver.NewProtocol6WithError(p)},
-		Steps: []resource.TestStep{
-			{Config: initial, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "enabled", "false"), resource.TestCheckResourceAttr(address, "circuit_id", "9007199254740993123"))},
-			{ResourceName: address, ImportState: true, ImportStateId: "123/900", ImportStateVerify: true},
-			{Config: updated, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "id", "900"), resource.TestCheckResourceAttr(address, "expression", "30 9 * * *"))},
-			{Config: updated, PlanOnly: true},
-		},
+		Steps:                    steps,
 	})
 	mu.Lock()
 	defer mu.Unlock()
-	if stored != nil || creates != 1 || updates != 1 || deletes != 1 {
+	if stored != nil || creates != 1 || updates != len(variants)+2 || deletes != 1 {
 		t.Fatalf("unexpected lifecycle: created %d, updated %d, deleted %d, remaining %t", creates, updates, deletes, stored != nil)
+	}
+}
+
+func circuitCronWithParams(config string) string {
+	return strings.Replace(config, `  job_name    = "tf_circuit"`, `  job_name    = "tf_circuit"
+  params      = { message = "fixture" }`, 1)
+}
+
+type circuitScheduleVariant struct {
+	config, attribute, expected string
+}
+
+func circuitCronScheduleVariants(config string, endTime int64) []circuitScheduleVariant {
+	replace := func(schedule string) string {
+		return strings.Replace(config, `expression  = "30 9 * * *"`, schedule, 1)
+	}
+	oneTime := strings.Replace(replace(fmt.Sprintf("one_time_at = %d", endTime)), fmt.Sprintf("  end_time    = %d", endTime), "", 1)
+	return []circuitScheduleVariant{
+		{replace(`calendar_schedule = { repetition = "daily", hour = 5, minute = 30, second = 0 }`), "calendar_schedule.repetition", "daily"},
+		{replace(`calendar_schedule = { repetition = "monthly", hour = 5, minute = 30, second = 0, days = [1, 15] }`), "calendar_schedule.repetition", "monthly"},
+		{replace(`calendar_schedule = { repetition = "monthly", hour = 5, minute = 30, second = 0, weeks_of_month = [1, 3], week_days = [2] }`), "calendar_schedule.repetition", "monthly"},
+		{replace(`calendar_schedule = { repetition = "yearly", hour = 5, minute = 30, second = 0, months = [1, 12], days = [1, 15] }`), "calendar_schedule.repetition", "yearly"},
+		{replace(`calendar_schedule = { repetition = "yearly", hour = 5, minute = 30, second = 0, months = [1, 12], weeks_of_month = [1], week_days = [2] }`), "calendar_schedule.repetition", "yearly"},
+		{replace(`interval_seconds = 3600`), "interval_seconds", "3600"},
+		{oneTime, "one_time_at", fmt.Sprint(endTime)},
 	}
 }
 

@@ -36,7 +36,7 @@ def fixture_environment(source, region, environment, mode):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--region", choices=("us", "eu", "in", "au", "ca", "jp", "sa"), required=True)
+    parser.add_argument("--region", choices=("us", "eu", "in", "au", "ca", "jp", "sa", "ae"), required=True)
     parser.add_argument("--environment", choices=("Development", "Production"), required=True)
     parser.add_argument("--mode", choices=("read-only", "stratus-lifecycle"), default="read-only")
     args = parser.parse_args()

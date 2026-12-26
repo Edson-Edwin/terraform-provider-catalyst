@@ -122,7 +122,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -148,8 +148,8 @@ jobs:
         run: |
           extra=()
           if [ "$FULL_CHECKS" = true ]; then extra=(-count=1); fi
-          go test -race "${extra[@]}" -timeout=10m ./...
-        timeout-minutes: 10
+          go test -race "${extra[@]}" -timeout=20m ./...
+        timeout-minutes: 23
       - run: make verify
         if: inputs.full && matrix.terraform != '1.16.*'
       - run: python3 scripts/try-provider.py check
@@ -182,7 +182,7 @@ jobs:
     if: inputs.full
     name: Native lifecycle (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -200,5 +200,5 @@ jobs:
         with:
           terraform_version: '1.16.5'
           terraform_wrapper: false
-      - run: go test -count=1 ./...
+      - run: go test -count=1 -timeout=25m ./...
       - run: go build ./...

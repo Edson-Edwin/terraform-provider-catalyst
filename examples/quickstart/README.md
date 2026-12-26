@@ -33,7 +33,7 @@ Development only; it refuses Production.
 - Git to download the repository.
 - Terraform 1.13 or newer, Go 1.25.8 or newer, and Python 3.9 or newer on your PATH.
 - An internet connection for initial Go dependency downloads and live API requests.
-- Your Catalyst organization ID and data center (`in`, `us`, `eu`, `au`, `ca`, `jp` or `sa`).
+- Your Catalyst organization ID and data center (`in`, `us`, `eu`, `au`, `ca`, `jp`, `sa` or `ae`).
 - For the optional deployment: an existing isolated Development project you own,
   with AppSail available. Live validation so far is limited to India Development.
 
@@ -54,7 +54,7 @@ python3 --version
 ## 1. Download and check without account access
 
 ```sh
-git clone https://github.com/Edson-Edwin/terraform-provider-catalyst.git
+git clone --branch development https://github.com/Edson-Edwin/terraform-provider-catalyst.git
 cd terraform-provider-catalyst
 python3 scripts/try-provider.py check
 ```

@@ -30,28 +30,35 @@ func TestAccCircuitCron(t *testing.T) {
 	updated := circuitCronConfig(project, pool, circuit, name, "30 9 * * *", endTime)
 	const address = "catalyst_circuit_cron.test"
 	var createdID string
+	checkID := func(state *terraform.State) error {
+		cron := state.RootModule().Resources[address]
+		if cron == nil || cron.Primary == nil || cron.Primary.ID != createdID {
+			return errors.New("updating the Circuit cron replaced its ID")
+		}
+		return nil
+	}
+	importStep := resource.TestStep{ResourceName: address, ImportState: true, ImportStateVerify: true, ImportStateIdFunc: func(_ *terraform.State) (string, error) {
+		return project + "/" + createdID, nil
+	}}
+	withParams := circuitCronWithParams(updated)
+	steps := []resource.TestStep{
+		{Config: initial, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "enabled", "false"), func(state *terraform.State) error {
+			cron := state.RootModule().Resources[address]
+			if cron == nil || cron.Primary == nil || !catalyst.ValidID(cron.Primary.ID) {
+				return errors.New("created Circuit cron ID missing from state")
+			}
+			createdID = cron.Primary.ID
+			return nil
+		})},
+		importStep,
+		{Config: withParams, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "params.message", "fixture"), checkID)},
+	}
+	for _, variant := range circuitCronScheduleVariants(withParams, endTime) {
+		steps = append(steps, resource.TestStep{Config: variant.config, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, variant.attribute, variant.expected), checkID)}, importStep, resource.TestStep{Config: variant.config, PlanOnly: true})
+	}
+	steps = append(steps, resource.TestStep{Config: updated, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "params.%", "0"), checkID)}, resource.TestStep{Config: updated, PlanOnly: true})
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: map[string]func() (tfprotov6.ProviderServer, error){"catalyst": providerserver.NewProtocol6WithError(New("test")())},
-		Steps: []resource.TestStep{
-			{Config: initial, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "enabled", "false"), func(state *terraform.State) error {
-				cron := state.RootModule().Resources[address]
-				if cron == nil || cron.Primary == nil || !catalyst.ValidID(cron.Primary.ID) {
-					return errors.New("created Circuit cron ID missing from state")
-				}
-				createdID = cron.Primary.ID
-				return nil
-			})},
-			{ResourceName: address, ImportState: true, ImportStateVerify: true, ImportStateIdFunc: func(_ *terraform.State) (string, error) {
-				return project + "/" + createdID, nil
-			}},
-			{Config: updated, Check: resource.ComposeTestCheckFunc(resource.TestCheckResourceAttr(address, "expression", "30 9 * * *"), func(state *terraform.State) error {
-				cron := state.RootModule().Resources[address]
-				if cron == nil || cron.Primary == nil || cron.Primary.ID != createdID {
-					return errors.New("updating the Circuit cron replaced its ID")
-				}
-				return nil
-			})},
-			{Config: updated, PlanOnly: true},
-		},
+		Steps:                    steps,
 	})
 }

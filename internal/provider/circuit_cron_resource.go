@@ -6,11 +6,12 @@ import (
 	"errors"
 
 	"github.com/Edson-Edwin/terraform-provider-catalyst/internal/catalyst"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapdefault"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -25,11 +26,15 @@ type circuitCronModel struct {
 	Name          types.String `tfsdk:"name"`
 	Description   types.String `tfsdk:"description"`
 	Expression    types.String `tfsdk:"expression"`
+	Calendar      types.Object `tfsdk:"calendar_schedule"`
+	OneTimeAt     types.Int64  `tfsdk:"one_time_at"`
+	Interval      types.Int64  `tfsdk:"interval_seconds"`
 	Timezone      types.String `tfsdk:"timezone"`
 	Enabled       types.Bool   `tfsdk:"enabled"`
 	EndTime       types.Int64  `tfsdk:"end_time"`
 	JobPoolID     types.String `tfsdk:"job_pool_id"`
 	JobName       types.String `tfsdk:"job_name"`
+	Params        types.Map    `tfsdk:"params"`
 	RetryCount    types.Int64  `tfsdk:"retry_count"`
 	RetryInterval types.Int64  `tfsdk:"retry_interval"`
 }
@@ -45,15 +50,20 @@ func (r *CircuitCronResource) Metadata(_ context.Context, req resource.MetadataR
 func (r *CircuitCronResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	r.WebhookCronResource.Schema(ctx, req, resp)
 	attributes := resp.Schema.Attributes
-	for _, field := range []string{"url", "method", "headers", "body", "params", "calendar_schedule", "one_time_at", "interval_seconds"} {
+	for _, field := range []string{"url", "method", "headers", "body"} {
 		delete(attributes, field)
 	}
 	attributes["circuit_id"] = schema.StringAttribute{Required: true, MarkdownDescription: "ID of an existing Circuit in this project. Catalyst validates the target when saving the schedule."}
 	attributes["job_pool_id"] = schema.StringAttribute{Required: true, MarkdownDescription: "ID of an existing Circuit Job Pool in this project."}
-	attributes["expression"] = schema.StringAttribute{Required: true, MarkdownDescription: "Five-field cron expression."}
-	attributes["end_time"] = schema.Int64Attribute{Required: true, MarkdownDescription: "Positive Unix timestamp in seconds at which scheduling ends."}
-	attributes["timezone"] = schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("UTC"), MarkdownDescription: "IANA time zone for the expression. Defaults to UTC, encoded as GMT on requests."}
-	resp.Schema.MarkdownDescription = "Experimental. Manage a pre-defined CronExpression schedule for an existing Circuit and Circuit Job Pool in Development. Supports schedules with empty job inputs. Requires an explicit organization and an eligible data center. Zoho lists EU, AU, IN, and CA as unavailable for Circuit scheduling. Defaults to disabled; enabling may execute the Circuit and incur usage. Requires `ZohoCatalyst.cron.CREATE`, `.READ`, `.UPDATE`, and `.DELETE`, `ZohoCatalyst.jobpool.READ`, and `ZOHOCATALYST.projects.Read`. Import as `project_id/cron_id`. Lifecycle tested offline."
+	attributes["params"] = schema.MapAttribute{Optional: true, Computed: true, Sensitive: true, ElementType: types.StringType, MarkdownDescription: "Complete map of string inputs to the Circuit. Defaults to an empty map. Values are sensitive and remain in Terraform state.", Default: mapdefault.StaticValue(types.MapValueMust(types.StringType, map[string]attr.Value{}))}
+	resp.Schema.MarkdownDescription = "Experimental. Manage a pre-defined expression, daily/monthly/yearly calendar, one-time or relative periodic schedule for an existing Circuit and Circuit Job Pool in Development. Select exactly one schedule mode. Recurring schedules require end_time; one-time schedules omit it. Supports string inputs through params. Creating and updating require an explicit organization and the US data center, the only region currently listed as supporting the Circuits component. Previously managed Japan or Saudi Arabia Development schedules can still be refreshed and destroyed using their original routing. Defaults to disabled; enabling may execute the Circuit and incur usage. Requires `ZohoCatalyst.cron.CREATE`, `.READ`, `.UPDATE`, and `.DELETE`, `ZohoCatalyst.jobpool.READ`, and `ZOHOCATALYST.projects.Read`. Import as `project_id/cron_id`. Lifecycle tested offline."
+}
+
+func (d circuitCronModel) shared() webhookCronModel {
+	return webhookCronModel{ID: d.ID, ProjectID: d.ProjectID, JobPoolID: d.JobPoolID, Name: d.Name, JobName: d.JobName, Description: d.Description,
+		Expression: d.Expression, Calendar: d.Calendar, OneTimeAt: d.OneTimeAt, Interval: d.Interval, Timezone: d.Timezone, EndTime: d.EndTime,
+		Enabled: d.Enabled, Params: d.Params, RetryCount: d.RetryCount, RetryInterval: d.RetryInterval,
+		Headers: types.MapValueMust(types.StringType, map[string]attr.Value{})}
 }
 
 func (r *CircuitCronResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
@@ -62,17 +72,15 @@ func (r *CircuitCronResource) ValidateConfig(ctx context.Context, req resource.V
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	validateCronFields(webhookCronModel{
-		ProjectID: data.ProjectID, JobPoolID: data.JobPoolID, Name: data.Name, JobName: data.JobName,
-		Expression: data.Expression, Timezone: data.Timezone, EndTime: data.EndTime,
-		RetryCount: data.RetryCount, RetryInterval: data.RetryInterval,
-	}, resp)
+	shared := data.shared()
+	validateCronFields(shared, resp)
+	validateCronSchedule(ctx, shared.schedule(), &resp.Diagnostics)
 	if !data.CircuitID.IsNull() && !data.CircuitID.IsUnknown() && !catalyst.ValidID(data.CircuitID.ValueString()) {
 		resp.Diagnostics.AddAttributeError(path.Root("circuit_id"), "Invalid Circuit ID", "Specify a positive integer written as a string.")
 	}
 }
 
-func (r *CircuitCronResource) ready(diags *diag.Diagnostics) bool {
+func (r *CircuitCronResource) ready(diags *diag.Diagnostics, writing bool) bool {
 	if !r.WebhookCronResource.ready(diags) {
 		return false
 	}
@@ -81,38 +89,36 @@ func (r *CircuitCronResource) ready(diags *diag.Diagnostics) bool {
 		diags.AddError("Missing Circuit cron routing scope", err.Error())
 		return false
 	}
-	if env != "Development" || dc == "eu" || dc == "au" || dc == "in" || dc == "ca" {
-		diags.AddError("Circuit cron unavailable in this scope", "Use a Development project in a data center that supports Catalyst Circuit scheduling.")
-		return false
+	if writing {
+		r.validateRoutingScope(dc, env, diags)
+	} else if env != "Development" || (dc != "us" && dc != "jp" && dc != "sa") {
+		diags.AddError("Circuit cron unavailable in this scope", "Use the original Development routing of the managed Circuit schedule.")
 	}
-	return true
+	return !diags.HasError()
 }
 
-func (d circuitCronModel) api() catalyst.Cron {
-	enabled := d.Enabled.ValueBool()
-	return catalyst.Cron{
-		Name: d.Name.ValueString(), Description: d.Description.ValueString(), Type: "CronExpression",
-		ExecutionType: "pre-defined", Expression: d.Expression.ValueString(), Enabled: &enabled,
-		EndTime: catalyst.Integer(d.EndTime.ValueInt64()), Schedule: catalyst.CronSchedule{Timezone: d.Timezone.ValueString()},
-		Job: catalyst.CronJob{
-			Name: d.JobName.ValueString(), PoolID: catalyst.ID(d.JobPoolID.ValueString()), TargetType: "Circuit",
-			SourceType: "Cron", TargetID: catalyst.ID(d.CircuitID.ValueString()), Params: map[string]string{},
-			Retry: catalyst.CronRetry{Count: catalyst.Integer(d.RetryCount.ValueInt64()), Interval: catalyst.Integer(d.RetryInterval.ValueInt64())},
-		},
+func (r *CircuitCronResource) validateRoutingScope(dc, env string, diags *diag.Diagnostics) {
+	if env != "Development" || dc != "us" {
+		diags.AddError("Circuit cron unavailable in this scope", "Use a US Development project with Catalyst Circuit scheduling support.")
 	}
+}
+
+func (d circuitCronModel) api(ctx context.Context) (catalyst.Cron, diag.Diagnostics) {
+	cron, diags := d.shared().api(ctx)
+	cron.Job.TargetType = "Circuit"
+	cron.Job.TargetID = catalyst.ID(d.CircuitID.ValueString())
+	return cron, diags
 }
 
 func (d *circuitCronModel) populate(ctx context.Context, value *catalyst.Cron) diag.Diagnostics {
-	schedule, diags := readCronSchedule(ctx, value, d.Timezone)
-	d.ID, d.CircuitID = types.StringValue(string(value.ID)), types.StringValue(string(value.Job.TargetID))
-	d.Name, d.Description = types.StringValue(value.Name), types.StringValue(value.Description)
-	d.Expression, d.Timezone, d.EndTime = schedule.Expression, schedule.Timezone, schedule.EndTime
-	d.Enabled = types.BoolValue(*value.Enabled)
-	d.JobPoolID, d.JobName = types.StringValue(string(value.Job.PoolID)), types.StringValue(value.Job.Name)
-	d.RetryCount, d.RetryInterval = types.Int64Value(int64(value.Job.Retry.Count)), types.Int64Value(0)
-	if value.Job.Retry.Count != 0 {
-		d.RetryInterval = types.Int64Value(int64(value.Job.Retry.Interval))
-	}
+	shared := d.shared()
+	diags := shared.populate(ctx, value)
+	d.ID, d.CircuitID = shared.ID, types.StringValue(string(value.Job.TargetID))
+	d.Name, d.Description = shared.Name, shared.Description
+	d.Expression, d.Calendar, d.OneTimeAt, d.Interval = shared.Expression, shared.Calendar, shared.OneTimeAt, shared.Interval
+	d.Timezone, d.EndTime, d.Enabled = shared.Timezone, shared.EndTime, shared.Enabled
+	d.JobPoolID, d.JobName, d.Params = shared.JobPoolID, shared.JobName, shared.Params
+	d.RetryCount, d.RetryInterval = shared.RetryCount, shared.RetryInterval
 	return diags
 }
 
@@ -124,7 +130,11 @@ func (r *CircuitCronResource) persist(ctx context.Context, data *circuitCronMode
 			return
 		}
 	}
-	desired := data.api()
+	desired, more := data.api(ctx)
+	diags.Append(more...)
+	if diags.HasError() {
+		return
+	}
 	pool, err := r.client.GetJobPool(ctx, project, string(desired.Job.PoolID))
 	if err != nil {
 		diags.AddError("Unable to verify Circuit Job Pool", err.Error())
@@ -161,7 +171,7 @@ func (r *CircuitCronResource) persist(ctx context.Context, data *circuitCronMode
 func (r *CircuitCronResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var data circuitCronModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-	if !resp.Diagnostics.HasError() && r.ready(&resp.Diagnostics) {
+	if !resp.Diagnostics.HasError() && r.ready(&resp.Diagnostics, true) {
 		r.persist(ctx, &data, true, &resp.Diagnostics, &resp.State)
 	}
 }
@@ -169,7 +179,7 @@ func (r *CircuitCronResource) Create(ctx context.Context, req resource.CreateReq
 func (r *CircuitCronResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var data circuitCronModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-	if !resp.Diagnostics.HasError() && r.ready(&resp.Diagnostics) {
+	if !resp.Diagnostics.HasError() && r.ready(&resp.Diagnostics, true) {
 		r.persist(ctx, &data, false, &resp.Diagnostics, &resp.State)
 	}
 }
@@ -177,7 +187,7 @@ func (r *CircuitCronResource) Update(ctx context.Context, req resource.UpdateReq
 func (r *CircuitCronResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var data circuitCronModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
-	if resp.Diagnostics.HasError() || !r.ready(&resp.Diagnostics) {
+	if resp.Diagnostics.HasError() || !r.ready(&resp.Diagnostics, false) {
 		return
 	}
 	cron, err := r.client.GetCircuitCron(ctx, data.ProjectID.ValueString(), data.ID.ValueString())
@@ -196,7 +206,7 @@ func (r *CircuitCronResource) Read(ctx context.Context, req resource.ReadRequest
 func (r *CircuitCronResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var data circuitCronModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
-	if resp.Diagnostics.HasError() || !r.ready(&resp.Diagnostics) {
+	if resp.Diagnostics.HasError() || !r.ready(&resp.Diagnostics, false) {
 		return
 	}
 	project, id := data.ProjectID.ValueString(), data.ID.ValueString()

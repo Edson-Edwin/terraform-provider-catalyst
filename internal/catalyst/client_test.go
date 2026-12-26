@@ -248,6 +248,7 @@ func TestRegionRouting(t *testing.T) {
 		"ca": {"https://api.catalyst.zohocloud.ca", "https://accounts.zohocloud.ca"},
 		"jp": {"https://api.catalyst.zoho.jp", "https://accounts.zoho.jp"},
 		"sa": {"https://api.catalyst.zoho.sa", "https://accounts.zoho.sa"},
+		"ae": {"https://api.catalyst.zoho.ae", "https://accounts.zoho.ae"},
 	} {
 		c, err := New(Config{DataCenter: dc, AccessToken: "token"}, nil)
 		if err != nil {

@@ -16,7 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 TRIAL = ROOT / ".trial"
 EXAMPLES = ROOT / "examples" / "quickstart"
-REGIONS = ("us", "eu", "in", "au", "ca", "jp", "sa")
+REGIONS = ("us", "eu", "in", "au", "ca", "jp", "sa", "ae")
 REFRESH_KEYS = ("CATALYST_CLIENT_ID", "CATALYST_CLIENT_SECRET", "CATALYST_REFRESH_TOKEN")
 
 
@@ -40,7 +40,7 @@ def child_environment(source):
 
 def account_environment(env, dc=None, org=None):
     env = env.copy()
-    region = dc or env.get("CATALYST_DATA_CENTER") or prompt_value("Catalyst data center (in/us/eu/au/ca/jp/sa): ")
+    region = dc or env.get("CATALYST_DATA_CENTER") or prompt_value("Catalyst data center (in/us/eu/au/ca/jp/sa/ae): ")
     organization = org or env.get("CATALYST_ORGANIZATION_ID") or prompt_value("Catalyst organization ID: ")
     if region not in REGIONS or not organization.isascii() or not organization.isdigit() or int(organization) <= 0:
         raise ValueError("Use a supported data center and a positive numeric organization ID.")

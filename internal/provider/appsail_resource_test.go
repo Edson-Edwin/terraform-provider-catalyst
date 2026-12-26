@@ -229,7 +229,90 @@ func TestAppSailCreateFailureRetainsIdentity(t *testing.T) {
 	if !attrs["url"].IsKnown() {
 		t.Fatal("recovery URL was left unknown")
 	}
+	if !attrs["deployment_verified"].Equal(tftypes.NewValue(tftypes.Bool, false)) {
+		t.Fatal("partial deployment was marked verified")
+	}
 }
+
+func TestAppSailFailedVerificationRetainsUnverifiedState(t *testing.T) {
+	source := writeAppSailArchive(t, t.TempDir(), "example", "one")
+	content, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(content)
+	const metadata = `{"status":"success","data":{"id":"789","name":"example","stack":"node22","url":"https://example.invalid","configuration":{"memory":128,"startup_command":"node index.js","port":9000,"catalyst_auth":true,"login_redirect":"/","environment":{"variables":{}}}}}`
+	for _, scenario := range []string{"create with acknowledged ID", "update with acknowledged ID", "ambiguous update"} {
+		t.Run(scenario, func(t *testing.T) {
+			creating := strings.HasPrefix(scenario, "create")
+			writes := 0
+			p := &CatalystProvider{httpClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				status, body := http.StatusOK, metadata
+				switch req.URL.Path {
+				case "/baas/v1/project/123/appsail/upsert":
+					writes++
+					if scenario == "ambiguous update" {
+						return nil, errors.New("fixture interrupted upsert response")
+					}
+				case "/baas/v1/project/123/appsail":
+					body = `{"status":"success","data":[]}`
+					if !creating {
+						body = `{"status":"success","data":[{"id":"789","name":"example","stack":"node22"}]}`
+					}
+				case "/baas/v1/project/123/appsail/789":
+					if writes != 0 {
+						status, body = http.StatusForbidden, `{"status":"failure"}`
+					}
+				default:
+					return nil, errors.New("unexpected AppSail request")
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}}
+			server := providerserver.NewProtocol6(p)()
+			configureScopeTest(t, server)
+			values := map[string]any{"project_id": "123", "name": "example", "stack": "node22", "platform": "", "url": "https://example.invalid", "login_redirect": "/", "startup_command": "node index.js", "port": 9000, "memory": 128, "catalyst_auth": true, "source": source, "source_sha256": hex.EncodeToString(digest[:]), "environment_variables": map[string]string{}}
+			prior := jsonConfig(t, nil)
+			if !creating {
+				values["id"] = "789"
+				values["deployment_verified"] = true
+				prior = boundResourceState(t, values)
+				values["memory"] = 256
+			}
+			applied, err := server.ApplyResourceChange(t.Context(), &tfprotov6.ApplyResourceChangeRequest{TypeName: "catalyst_appsail", PriorState: prior, PlannedState: boundResourceState(t, values), Config: jsonConfig(t, values)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !hasError(applied.Diagnostics) || applied.NewState == nil || writes != 1 {
+				t.Fatal("expected one failed deployment with retained recovery state")
+			}
+			schemas, err := server.GetProviderSchema(t.Context(), &tfprotov6.GetProviderSchemaRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := applied.NewState.Unmarshal(schemas.ResourceSchemas["catalyst_appsail"].ValueType())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var attrs map[string]tftypes.Value
+			if err := state.As(&attrs); err != nil {
+				t.Fatal(err)
+			}
+			var id string
+			if err := attrs["id"].As(&id); err != nil || id != "789" {
+				t.Fatal("deployment identity was lost")
+			}
+			if !attrs["deployment_verified"].Equal(tftypes.NewValue(tftypes.Bool, false)) {
+				t.Fatal("failed deployment was marked verified")
+			}
+			if scenario == "ambiguous update" {
+				if !attrs["memory"].Equal(tftypes.NewValue(tftypes.Number, 128)) {
+					t.Fatal("ambiguous response replaced prior configuration")
+				}
+			}
+		})
+	}
+}
+
 func TestAppSailImportValidation(t *testing.T) {
 	server := providerserver.NewProtocol6(New("test")())()
 	configureScopeTest(t, server)
@@ -241,6 +324,79 @@ func TestAppSailImportValidation(t *testing.T) {
 		if hasError(result.Diagnostics) != (id != "123/789") {
 			t.Fatalf("invalid import accepted: %s", id)
 		}
+	}
+}
+
+func TestAppSailReadUsesSavedSnapshot(t *testing.T) {
+	artifact := []byte("PK\x03\x04fixture")
+	digest := sha256.Sum256(artifact)
+	metadata := `{"status":"success","data":{"id":"789","name":"example","stack":"java25","deployment_type":"javase","url":"https://example.invalid","configuration":{"memory":256,"startup_command":"java -jar website.jar","port":9000,"catalyst_auth":true,"login_redirect":"/home","environment":{"variables":{"MODE":"test"}}}}}`
+	for _, tc := range []struct {
+		name      string
+		verified  any
+		wantCalls int
+	}{
+		{"verified", true, 1},
+		{"partial deployment", false, 3},
+		{"legacy state", nil, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads, downloads := 0, 0
+			p := &CatalystProvider{httpClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				var body io.Reader
+				switch req.URL.Path {
+				case "/baas/v1/project/456/appsail/789":
+					reads++
+					body = strings.NewReader(metadata)
+				case "/baas/v1/project/456/appsail/789/download":
+					downloads++
+					body = bytes.NewReader(artifact)
+				default:
+					return nil, errors.New("unexpected AppSail request")
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(body)}, nil
+			})}}
+			server := providerserver.NewProtocol6(p)()
+			configureScopeTest(t, server)
+			values := map[string]any{"id": "789", "project_id": "456", "name": "example", "stack": "java25", "platform": "javase", "url": "https://example.invalid", "login_redirect": "/home", "startup_command": "java -jar website.jar", "port": 9000, "memory": 256, "catalyst_auth": true, "source": "website.zip", "source_sha256": hex.EncodeToString(digest[:]), "environment_variables": map[string]string{"MODE": "test"}}
+			if tc.verified != nil {
+				values["deployment_verified"] = tc.verified
+			}
+			state := boundResourceState(t, values)
+			read, err := server.ReadResource(t.Context(), &tfprotov6.ReadResourceRequest{TypeName: "catalyst_appsail", CurrentState: state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkDiagnostics(t, read.Diagnostics)
+			if reads != tc.wantCalls || downloads != tc.wantCalls {
+				t.Fatalf("refresh made %d metadata reads and %d artifact downloads, want %d each", reads, downloads, tc.wantCalls)
+			}
+			schemas, err := server.GetProviderSchema(t.Context(), &tfprotov6.GetProviderSchemaRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			values["deployment_verified"] = true
+			expected, err := boundResourceState(t, values).Unmarshal(schemas.ResourceSchemas["catalyst_appsail"].ValueType())
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := read.NewState.Unmarshal(schemas.ResourceSchemas["catalyst_appsail"].ValueType())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !expected.Equal(after) {
+				t.Fatal("refresh failed to preserve confirmed managed state")
+			}
+			reads, downloads = 0, 0
+			read, err = server.ReadResource(t.Context(), &tfprotov6.ReadResourceRequest{TypeName: "catalyst_appsail", CurrentState: read.NewState})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkDiagnostics(t, read.Diagnostics)
+			if reads != 1 || downloads != 1 {
+				t.Fatal("previous successful refresh did not enable the verified fast path")
+			}
+		})
 	}
 }
 

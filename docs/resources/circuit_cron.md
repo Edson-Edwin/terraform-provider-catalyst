@@ -3,12 +3,12 @@
 page_title: "Catalyst: catalyst_circuit_cron"
 subcategory: "Job Scheduling"
 description: |-
-  Experimental. Manage a pre-defined CronExpression schedule for an existing Circuit and Circuit Job Pool in Development. Supports schedules with empty job inputs. Requires an explicit organization and an eligible data center. Zoho lists EU, AU, IN, and CA as unavailable for Circuit scheduling. Defaults to disabled; enabling may execute the Circuit and incur usage. Requires ZohoCatalyst.cron.CREATE, .READ, .UPDATE, and .DELETE, ZohoCatalyst.jobpool.READ, and ZOHOCATALYST.projects.Read. Import as project_id/cron_id. Lifecycle tested offline.
+  Experimental. Manage a pre-defined expression, daily/monthly/yearly calendar, one-time or relative periodic schedule for an existing Circuit and Circuit Job Pool in Development. Select exactly one schedule mode. Recurring schedules require end_time; one-time schedules omit it. Supports string inputs through params. Creating and updating require an explicit organization and the US data center, the only region currently listed as supporting the Circuits component. Previously managed Japan or Saudi Arabia Development schedules can still be refreshed and destroyed using their original routing. Defaults to disabled; enabling may execute the Circuit and incur usage. Requires ZohoCatalyst.cron.CREATE, .READ, .UPDATE, and .DELETE, ZohoCatalyst.jobpool.READ, and ZOHOCATALYST.projects.Read. Import as project_id/cron_id. Lifecycle tested offline.
 ---
 
 # Resource: catalyst_circuit_cron
 
-Experimental. Manage a pre-defined CronExpression schedule for an existing Circuit and Circuit Job Pool in Development. Supports schedules with empty job inputs. Requires an explicit organization and an eligible data center. Zoho lists EU, AU, IN, and CA as unavailable for Circuit scheduling. Defaults to disabled; enabling may execute the Circuit and incur usage. Requires `ZohoCatalyst.cron.CREATE`, `.READ`, `.UPDATE`, and `.DELETE`, `ZohoCatalyst.jobpool.READ`, and `ZOHOCATALYST.projects.Read`. Import as `project_id/cron_id`. Lifecycle tested offline.
+Experimental. Manage a pre-defined expression, daily/monthly/yearly calendar, one-time or relative periodic schedule for an existing Circuit and Circuit Job Pool in Development. Select exactly one schedule mode. Recurring schedules require end_time; one-time schedules omit it. Supports string inputs through params. Creating and updating require an explicit organization and the US data center, the only region currently listed as supporting the Circuits component. Previously managed Japan or Saudi Arabia Development schedules can still be refreshed and destroyed using their original routing. Defaults to disabled; enabling may execute the Circuit and incur usage. Requires `ZohoCatalyst.cron.CREATE`, `.READ`, `.UPDATE`, and `.DELETE`, `ZohoCatalyst.jobpool.READ`, and `ZOHOCATALYST.projects.Read`. Import as `project_id/cron_id`. Lifecycle tested offline.
 
 ## Environment Isolation
 
@@ -39,8 +39,6 @@ resource "catalyst_circuit_cron" "example" {
 ### Required
 
 - `circuit_id` (String) ID of an existing Circuit in this project. Catalyst validates the target when saving the schedule.
-- `end_time` (Number) Positive Unix timestamp in seconds at which scheduling ends.
-- `expression` (String) Five-field cron expression.
 - `job_name` (String) Name used for jobs submitted by this cron (1–20 characters).
 - `job_pool_id` (String) ID of an existing Circuit Job Pool in this project.
 - `name` (String) Unique cron name in the project.
@@ -48,16 +46,40 @@ resource "catalyst_circuit_cron" "example" {
 
 ### Optional
 
+- `calendar_schedule` (Attributes) Daily, monthly or yearly calendar schedule, using the resource timezone. Choose dates or weeks/weekdays for monthly/yearly schedules. Mutually exclusive with expression, one_time_at and interval_seconds. (see [below for nested schema](#nestedatt--calendar_schedule))
 - `description` (String) Cron description. Defaults to an empty string.
 - `enabled` (Boolean) Whether the cron submits jobs. Defaults to false; set true deliberately to activate the schedule.
+- `end_time` (Number) Required positive end timestamp in Unix seconds for recurring schedules. Omit for one-time schedules; the API end sentinel is computed.
+- `expression` (String) Five-field cron expression. Set exactly one of expression, calendar_schedule, one_time_at or interval_seconds.
+- `interval_seconds` (Number) Positive relative repetition interval in seconds. Recurring end_time is required. Relative intervals use the default UTC and omit the wall-clock timezone from API requests. Select exactly one schedule mode.
+- `one_time_at` (Number) One-time execution Unix timestamp in seconds. Omit end_time for this mode; use a future timestamp when enabling. Select exactly one schedule mode.
+- `params` (Map of String, Sensitive) Complete map of string inputs to the Circuit. Defaults to an empty map. Values are sensitive and remain in Terraform state.
 - `retry_count` (Number) Number of retries for failed jobs. Defaults to zero; Catalyst validates its service limits.
 - `retry_interval` (Number) Retry interval in seconds. Use 60 to 86400 seconds with retry_count greater than zero; otherwise leave zero.
-- `timezone` (String) IANA time zone for the expression. Defaults to UTC, encoded as GMT on requests.
+- `timezone` (String) IANA wall-clock timezone for expression/calendar/one-time schedules; defaults to UTC (encoded as the API GMT timezone). Periodic intervals use UTC because they measure elapsed time.
 
 ## Attribute Reference
 
 - `id` (String) Cron ID as an exact numeric string.
 - `routing_scope` (Attributes) Saved data center, environment and explicit organization routing. Provider routing must match before reads, plans or mutations. Legacy state binds only after a successful refresh with the original routing. This records configuration, not authenticated caller identity. (see [below for nested schema](#nestedatt--routing_scope))
+
+<a id="nestedatt--calendar_schedule"></a>
+### Nested Schema for `calendar_schedule`
+
+Required:
+
+- `hour` (Number) Hour of day, 0–23 in timezone.
+- `minute` (Number) Minute, 0–59.
+- `repetition` (String) daily, monthly or yearly.
+- `second` (Number) Second, 0–59.
+
+Optional:
+
+- `days` (Set of Number) Dates in the month, 1–31. Use dates or the weeks/weekdays pair. Defaults to an empty set.
+- `months` (Set of Number) Months: 1 is January and 12 is December. Required for yearly schedules; omit for daily/monthly. Defaults to an empty set.
+- `week_days` (Set of Number) Exactly one weekday: 1 Sunday, 2 Monday, 3 Tuesday, 4 Wednesday, 5 Thursday, 6 Friday, 7 Saturday. Multiple weekdays are rejected by the service. Supply with weeks_of_month, instead of days. Defaults to an empty set.
+- `weeks_of_month` (Set of Number) Weeks, 1–5. Supply with week_days, instead of days. Defaults to an empty set.
+
 
 <a id="nestedatt--routing_scope"></a>
 ### Nested Schema for `routing_scope`

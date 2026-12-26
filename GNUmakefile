@@ -17,6 +17,7 @@ verify: dev
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/resources/catalyst_auth_user_role validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_auth_user validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_auth_users validate
+	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_current_user validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/full_stack validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/resources/catalyst_nosql_item validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_nosql_table validate
@@ -46,6 +47,7 @@ verify: dev
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_project_import_job validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_job_pools validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_job_pool validate
+	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_crons validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_datastore_tables validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_filestore_folders validate
 	TF_CLI_CONFIG_FILE="$(CURDIR)/.terraformrc.local" terraform -chdir=examples/data-sources/catalyst_cache_segments validate
@@ -161,6 +163,11 @@ test-release-tools:
 testacc-inventory:
 	TF_ACC=1 go test -race -count=1 -timeout=5m -run '^TestAccInventoryDataSources$$' ./internal/provider
 
+testacc-service-inventory:
+	TF_ACC=1 go test -race -count=1 -v -timeout=5m -run '^TestAccServiceInventory$$/$(SERVICE_TEST)' ./internal/provider
+
+.PHONY: testacc-service-inventory
+
 testacc-file:
 	TF_ACC=1 go test -race -count=1 -timeout=5m -run '^TestAccFilestoreFile$$' ./internal/provider
 
@@ -235,6 +242,11 @@ testacc-appsail-cron:
 	TF_ACC=1 go test -race -count=1 -timeout=15m -run '^TestAccAppSailCron(DefaultTimezone)?$$' ./internal/provider
 
 .PHONY: testacc-appsail-cron
+
+testacc-smarttrain-material:
+	TF_ACC=1 go test -race -count=1 -v -timeout=10m -run '^TestAccSmartTrainMaterial$$' ./internal/provider
+
+.PHONY: testacc-smarttrain-material
 
 testacc-circuit-cron:
 	TF_ACC=1 go test -race -count=1 -v -timeout=10m -run '^TestAccCircuitCron$$' ./internal/provider

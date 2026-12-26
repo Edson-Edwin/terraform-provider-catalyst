@@ -21,6 +21,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -43,6 +44,7 @@ type appsailModel struct {
 	Auth          types.Bool   `tfsdk:"catalyst_auth"`
 	Source        types.String `tfsdk:"source"`
 	SHA256        types.String `tfsdk:"source_sha256"`
+	Verified      types.Bool   `tfsdk:"deployment_verified"`
 	Memory        types.Int64  `tfsdk:"memory"`
 	Environment   types.Map    `tfsdk:"environment_variables"`
 }
@@ -66,6 +68,7 @@ func (r *AppSailResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		"catalyst_auth":         schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true), MarkdownDescription: "Require Catalyst authentication for application access. Defaults to true."},
 		"source":                schema.StringAttribute{Required: true, MarkdownDescription: "Local prebuilt application ZIP containing all application files and built dependencies. Node requires package.json at its root. Java/Python use their own application files. No dependencies are installed by the provider."},
 		"source_sha256":         schema.StringAttribute{Required: true, MarkdownDescription: "Lowercase hex SHA-256, usually filesha256(source). Changed contents update code in place. Refresh records the remote archive hash."},
+		"deployment_verified":   schema.BoolAttribute{Computed: true, MarkdownDescription: "Whether the saved deployment configuration and archive hash have been verified. A partial deployment or legacy state requires fresh confirmation. This does not indicate application runtime health."},
 		"memory":                schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(128), MarkdownDescription: "Memory allocation in MB: 128, 256, 512, 1024 or 2048; defaults to 128."},
 		"environment_variables": schema.MapAttribute{Optional: true, Computed: true, Sensitive: true, ElementType: types.StringType, Default: mapdefault.StaticValue(types.MapValueMust(types.StringType, map[string]attr.Value{})), MarkdownDescription: "Complete desired environment-variable map. Removing keys clears them remotely. Values remain in Terraform state."},
 	}}
@@ -206,9 +209,10 @@ func (d *appsailModel) populate(ctx context.Context, result *catalyst.AppSailDep
 	env, dg := types.MapValueFrom(ctx, types.StringType, result.Configuration.Environment.Variables)
 	diags.Append(dg...)
 	d.Environment = env
+	d.Verified = types.BoolValue(!diags.HasError())
 	return diags
 }
-func (r *AppSailResource) persist(ctx context.Context, data *appsailModel, creating bool, diags *diag.Diagnostics, setState func()) {
+func (r *AppSailResource) persist(ctx context.Context, data *appsailModel, creating bool, diags *diag.Diagnostics, state *tfsdk.State) {
 	archive, err := readUploadSource(data.Source.ValueString(), data.SHA256.ValueString())
 	if err == nil {
 		err = validateAppSailArchive(archive, data.Stack.ValueString())
@@ -225,12 +229,20 @@ func (r *AppSailResource) persist(ctx context.Context, data *appsailModel, creat
 	id := data.ID.ValueString()
 	if creating {
 		id = ""
+	} else {
+		// A failed or interrupted upsert can leave the old snapshot stale even
+		// when there is no acknowledged deployment identity in the response.
+		diags.Append(state.SetAttribute(ctx, tfpath.Root("deployment_verified"), types.BoolValue(false))...)
+		if diags.HasError() {
+			return
+		}
 	}
+	data.Verified = types.BoolValue(false)
 	result, err := r.client.DeployAppSail(ctx, data.ProjectID.ValueString(), id, desired, archive)
 	if result != nil && catalyst.ValidID(string(result.ID)) {
 		data.ID = types.StringValue(string(result.ID))
 		data.URL = optionalString(result.URL)
-		setState()
+		diags.Append(state.Set(ctx, data)...)
 	}
 	if err != nil {
 		diags.AddError("Unable to deploy Catalyst AppSail", err.Error())
@@ -243,8 +255,7 @@ func (r *AppSailResource) persist(ctx context.Context, data *appsailModel, creat
 		return
 	}
 	diags.Append(data.populate(ctx, current, data.SHA256.ValueString())...)
-
-	setState()
+	diags.Append(state.Set(ctx, data)...)
 }
 func (r *AppSailResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var data appsailModel
@@ -252,7 +263,7 @@ func (r *AppSailResource) Create(ctx context.Context, req resource.CreateRequest
 	if resp.Diagnostics.HasError() || !r.ready(&resp.Diagnostics) {
 		return
 	}
-	r.persist(ctx, &data, true, &resp.Diagnostics, func() { resp.Diagnostics.Append(resp.State.Set(ctx, &data)...) })
+	r.persist(ctx, &data, true, &resp.Diagnostics, &resp.State)
 }
 func (r *AppSailResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var data appsailModel
@@ -260,7 +271,7 @@ func (r *AppSailResource) Update(ctx context.Context, req resource.UpdateRequest
 	if resp.Diagnostics.HasError() || !r.ready(&resp.Diagnostics) {
 		return
 	}
-	r.persist(ctx, &data, false, &resp.Diagnostics, func() { resp.Diagnostics.Append(resp.State.Set(ctx, &data)...) })
+	r.persist(ctx, &data, false, &resp.Diagnostics, &resp.State)
 }
 func (r *AppSailResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var data appsailModel
@@ -268,7 +279,12 @@ func (r *AppSailResource) Read(ctx context.Context, req resource.ReadRequest, re
 	if resp.Diagnostics.HasError() || !r.ready(&resp.Diagnostics) {
 		return
 	}
-	result, hash, err := r.client.ReadStableAppSailDeployment(ctx, data.ProjectID.ValueString(), data.ID.ValueString())
+	saved, diagnostics := data.savedDeployment(ctx)
+	resp.Diagnostics.Append(diagnostics...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	result, hash, err := r.client.ReadStableAppSailDeployment(ctx, data.ProjectID.ValueString(), data.ID.ValueString(), saved, data.SHA256.ValueString())
 	if errors.Is(err, catalyst.ErrAppSailNotFound) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -279,6 +295,26 @@ func (r *AppSailResource) Read(ctx context.Context, req resource.ReadRequest, re
 	}
 	resp.Diagnostics.Append(data.populate(ctx, result, hash)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+func (d *appsailModel) savedDeployment(ctx context.Context) (*catalyst.AppSailDeployment, diag.Diagnostics) {
+	if !d.Verified.ValueBool() {
+		return nil, nil
+	}
+	for _, field := range []attr.Value{d.ID, d.Name, d.Stack, d.Platform, d.URL, d.LoginRedirect, d.Command, d.Port, d.Auth, d.Memory, d.Environment, d.SHA256} {
+		if field.IsNull() || field.IsUnknown() {
+			return nil, nil
+		}
+	}
+	for _, value := range d.Environment.Elements() {
+		if value.IsNull() || value.IsUnknown() {
+			return nil, nil
+		}
+	}
+	saved, diags := d.api(ctx)
+	saved.ID = catalyst.ID(d.ID.ValueString())
+	saved.URL = d.URL.ValueString()
+	return &saved, diags
 }
 func (r *AppSailResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var data appsailModel

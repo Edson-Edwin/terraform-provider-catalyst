@@ -21,7 +21,7 @@ dependency does not supply a missing provisioning API.
 ## Offline implementation progress
 
 The first delivery adds [coverage/audit.json](../../coverage/audit.json) and the
-validated `make coverage-audit` / `coverage-audit -json` commands. The 59 tracked
+validated `make coverage-audit` / `coverage-audit -json` commands. The 60 tracked
 entries record lifecycle operations, sources, blockers and next actions. The
 [catalog review](../../coverage/catalog_review.md) maps the service index and
 records the first application-user, environment and Stratus field crosswalks.
@@ -31,12 +31,17 @@ and regional URLs, bucket CORS rules, object versions and Web Client Hosting
 history. It also reads organization, environment, Slate, pipeline, SmartTrain,
 Data Streams, SmartBrowz Grid and IaC import job metadata. The experimental
 Circuit cron and SmartTrain material resources have offline lifecycle tests.
-Live verification is pending.
+The December 2026 iteration expands Circuit schedules and string job parameters,
+adds cron discovery, and extends Slate and Data Store metadata. It also hardens
+SmartTrain identity recovery and sensitive JSON diagnostics. The December 26 India
+Development check verified selected discovery paths, including the current user
+with no linked application identity, and the AppSail and Function lifecycles.
+See the [live results](../../coverage/live_testing.md) and
+[quality comparison](../../coverage/provider_quality_benchmark.md).
 
-Current-status notes distinguish historical billing and live-fixture evidence from
-today's state. A [project-creation support request](project_creation_support_request.md)
-is ready for review. This stage is offline by the maintainer's choice; no support
-message, cloud mutation or release publication is part of this delivery.
+Both project creation attempts failed, including HTTP 500 on retry. The
+[project-creation support request](project_creation_support_request.md)
+remains available for review.
 
 ## Project creation decision
 
@@ -80,9 +85,9 @@ and [vendor issue](https://github.com/catalystbyzoho/zcatalyst-cli/issues/1).
 
 ## Current baseline
 
-The [capability manifest](../../coverage/capabilities.json) tracks **59 draft
-capability areas**: **18 managed subsets, 20 discovery-only areas and 21
-unimplemented areas**, represented by **15 resources and 26 data sources**.
+The [capability manifest](../../coverage/capabilities.json) tracks **60 draft
+capability areas**: **18 managed subsets, 22 discovery-only areas and 20
+unimplemented areas**, represented by **15 resources and 28 data sources**.
 One resource may implement several capability areas. These counts are not a
 percentage of all Catalyst features; `inventory_complete` is explicitly false.
 
@@ -121,6 +126,7 @@ with any additional persistent objects found in the current catalogs.
 
 | Capability ID | Next action and dependency |
 | --- | --- |
+| `scheduling.cron_inventory` | Read pre-defined and dynamic cron identities, execution classification, schedule types, enabled status and target references. Verify live discovery. |
 | `scheduling.pool` | Establish pool create/read/update/delete, capacity defaults and deletion behavior before adding a resource. |
 | `filestore.folder` | Recheck post-sunset service availability; prioritize migration/state compatibility rather than new File Store provisioning. |
 | `datastore.table` | Confirm a supported schema provisioning lifecycle; existing metadata reads do not provide table ownership. |
@@ -130,11 +136,12 @@ with any additional persistent objects found in the current catalogs.
 | `stratus.bucket_cors` | Read existing rules with the new data source. Verify the read in a disposable bucket and establish a supported write/reset API. |
 | `stratus.bucket` | Establish bucket create/read/update/delete, naming and environment behavior; prerequisite for storage settings. |
 | `stratus.object_versions` | Read version IDs, latest flags and metadata. Verify the read with a versioned fixture. |
-| `authentication.application_user` | Read user access metadata by ID or page. Audit signup, identity membership, consent and delete ownership. |
+| `authentication.application_user` | Read current-user metadata, an exact user or a page of users. Audit signup, identity membership, consent and delete ownership. |
 | `hosting.client_deployment` | Read client version history. Verify live output, artifact drift and activation/delete ownership before adding writes. |
 | `organizations.organization` | Read organization identities and the default flag. Audit minimum scope and organization lifecycle. |
 | `environments.inventory` | List IDs, names and status. Confirm live read and supported scope. |
-| `slate.application_configuration` | List app IDs and names. Audit app configuration readback and safe lifecycle operations. |
+| `slate.application_configuration` | List identities and six optional configuration fields. Verify live readback and safe lifecycle operations. |
+| `search.configuration` | Discover Data Store searchable-column flags. Establish supported index configuration writes. |
 | `pipelines.pipeline_configuration` | Read pipeline identity and status. Audit definition fields and management separately from runtime execution. |
 | `datastreams.channel` | List channels and look up a channel by ID. Verify live access settings and a supported management API for channel writes. |
 | `nosql.table` | Establish supported table provisioning, key/TTL changes and deletion semantics. |
@@ -159,7 +166,6 @@ with any additional persistent objects found in the current catalogs.
 | `mail.domain_and_sender` | Verify domain/sender ownership and DNS verification without sending mail during lifecycle tests. |
 | `mail.template` | Establish template definition CRUD and sensitive-value handling. |
 | `notifications.configuration` | Identify persistent app/platform configuration APIs; exclude sending notifications. |
-| `search.configuration` | Identify persistent index/search configuration APIs; exclude executing searches. |
 | `zia.persistent_configuration_audit` | Inventory any durable configurable objects; exclude inference calls. |
 | `convokraft.bot_configuration` | Audit bot/training/configuration ownership, sensitive data and async behavior. |
 | `quickml.deployment_configuration` | Audit persistent deployment configuration separately from predictions. |
@@ -179,7 +185,7 @@ with any additional persistent objects found in the current catalogs.
 | Database configuration data | Existing rows/items require existing schemas. Broader field types and reset semantics need separate audits. |
 | Authentication | Existing-user role assignment needs a disposable user and live verification; it does not provision authentication, users or roles. |
 | Gateway | Live-test client routes with a hosted client. Throttling/system-route ownership remains unimplemented. |
-| Circuit cron | Verify disabled expression crons with a disposable Circuit and pool in an eligible data center. Other schedule forms and job inputs still need verification. |
+| Circuit cron | Verify disabled expression, calendar, periodic and one-time crons with string job parameters in a disposable Circuit and pool in an eligible data center. |
 | SmartTrain material | Run the experimental HTTPS source lifecycle in an isolated Development bot. Confirm training status and canonical URL behavior. |
 | Environments | Environment selection is implemented; environment creation, promotion and rollback are separate unsupported management lifecycles. |
 
@@ -195,7 +201,7 @@ platform gaps alongside either claim.
 ### 1. Establish the coverage baseline offline
 
 - [x] Map the local provider's 13 resources and 24 data sources to the draft manifest. The schema test also checks example and documentation presence.
-- [x] Record operation-level implementation, sources, blockers and next actions for the 59 reviewed capability areas. The audit counts 16 managed subsets, 19 discovery-only areas and 24 unimplemented areas.
+- [x] Record operation-level implementation, sources, blockers and next actions for all 60 tracked capability areas. See the validated audit for the current counts.
 - [ ] **First pull request.** Reconcile the official product/service index against the REST catalog, SDK packages, and CLI provisioning/deployment commands. Pin the review date and source versions. Give every catalog entry a destination in the manifest or a documented reason for exclusion. Include services appearing only in help or release notes. [Catalyst service index](https://docs.catalyst.zoho.com/en/)
 - [x] Record the documented application-user lifecycle and environment operations alongside existing provider fields and open ownership questions. [Catalog review](../../coverage/catalog_review.md)
 - [x] Trace Web Client Hosting version upload, readback, activation and delete. Record active-version protection and the remaining API questions. [Catalog review](../../coverage/catalog_review.md#web-client-hosting)
@@ -264,7 +270,7 @@ Use the capability IDs in the tables above to deliver one independently owned ob
 ### 6. Qualify the release and keep coverage current
 
 - [ ] Run the existing offline checks and packaging commands below. Verify documentation generation is repeatable and that prior example configurations and state still work. Run the manual full compatibility workflow on the candidate commit on `main`.
-- [ ] Run regional read checks across the seven configured data centers, both environments and both supported OAuth modes where fixtures exist. Record each missing combination. Gate writes separately and publish the exact region/environment coverage for each service. A successful login alone verifies authentication.
+- [ ] Run regional read checks across the eight configured data centers, both environments and both supported OAuth modes where fixtures exist. Record each missing combination. Gate writes separately and publish the exact region/environment coverage for each service. A successful login alone verifies authentication.
 - [ ] Prepare a versioned changelog, limitations, upgrade notes and support table. Review the generated docs, signed checksums and release archives. After the maintainer configures signing and Registry publication, verify a clean public `terraform init` at the pinned version and a read-only plan from a second user's setup. [Release procedure](../../RELEASING.md)
 - [ ] On each release, diff the saved catalog against Zoho's current services, docs, CLI and SDK. Reopen affected rows when a new field, region, restriction or deprecation appears. Re-run the smallest affected lifecycle and the provider-wide compatibility checks.
 

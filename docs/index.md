@@ -27,7 +27,7 @@ terraform {
   }
 }
 
-# Set CATALYST_DATA_CENTER to your account's region (us, eu, in, au, ca, jp, sa).
+# Set CATALYST_DATA_CENTER to your account's region (us, eu, in, au, ca, jp, sa, ae).
 # Set CATALYST_ACCESS_TOKEN, OR CATALYST_CLIENT_ID, CATALYST_CLIENT_SECRET,
 # and CATALYST_REFRESH_TOKEN. Credentials are only needed for actual API reads.
 provider "catalyst" {}
@@ -138,7 +138,7 @@ Terraform configuration and application archives.
 
 ### Data Centers, Environments and Aliases
 
-`data_center` accepts `us`, `eu`, `in`, `au`, `ca`, `jp` and `sa`. Select the data
+`data_center` accepts `us`, `eu`, `in`, `au`, `ca`, `jp`, `sa` and `ae` (United Arab Emirates). Select the data
 center hosting your account. The provider uses regional API and OAuth endpoints;
 an account's data center is independent of your physical location. Regional
 service availability and live verification are separate from endpoint support.
@@ -248,14 +248,14 @@ provider "catalyst" {
 Supply OAuth credentials through the documented environment variables or
 sensitive input variables. Each alias has its own routing, refresh sequence and
 token cache; no credential cache is shared between aliases or Terraform processes.
-Offline tests cover actual request routing for all seven regions in both
+Offline tests cover actual request routing for all eight regions in both
 environments. The opt-in `make testacc-regional-auth` target can verify project
 reads with independent credentials per region; see `CONTRIBUTING.md`. Offline
 coverage does not establish live service availability in every region.
 
 ## Supported Services
 
-These links describe **15 resource types and 26 data source types**, not complete
+These links describe **15 resource types and 28 data source types**, not complete
 service coverage. Data sources only read existing infrastructure.
 
 | Service | Resources | Data sources |
@@ -272,9 +272,9 @@ service coverage. Data sources only read existing infrastructure.
 | NoSQL | [Configuration item](resources/nosql_item.md) | [Tables](data-sources/nosql_tables.md), [table schema](data-sources/nosql_table.md) |
 | Data Store | [Configuration row](resources/datastore_row.md) | [Tables](data-sources/datastore_tables.md), [table schema](data-sources/datastore_table.md) |
 | API Gateway | [Gateway](resources/api_gateway.md), [complete ruleset](resources/api_gateway_ruleset.md) | None |
-| Job Scheduling | [Webhook](resources/webhook_cron.md), [Job Function](resources/function_cron.md), [AppSail](resources/appsail_cron.md), [Circuit (experimental)](resources/circuit_cron.md) | [Job pools](data-sources/job_pools.md), [Pool details](data-sources/job_pool.md) |
+| Job Scheduling | [Webhook](resources/webhook_cron.md), [Job Function](resources/function_cron.md), [AppSail](resources/appsail_cron.md), [Circuit (experimental)](resources/circuit_cron.md) | [Job pools](data-sources/job_pools.md), [Pool details](data-sources/job_pool.md), [Crons](data-sources/crons.md) |
 | Projects | [Project (experimental)](resources/project.md) | [Project](data-sources/project.md), [projects](data-sources/projects.md), [IaC import status](data-sources/project_import_job.md) |
-| Authentication | [User role assignment (experimental)](resources/auth_user_role.md) | [User access metadata](data-sources/auth_user.md), [Paged user access](data-sources/auth_users.md) |
+| Authentication | [User role assignment (experimental)](resources/auth_user_role.md) | [Current user](data-sources/current_user.md), [User access metadata](data-sources/auth_user.md), [Paged user access](data-sources/auth_users.md) |
 | Cache | None | [Segments](data-sources/cache_segments.md) |
 | File Store | [File (deprecated)](resources/filestore_file.md) | [Folders (deprecated)](data-sources/filestore_folders.md) |
 
@@ -334,7 +334,7 @@ retrying. Import identities and replacement behavior are documented per resource
 - `allowed_organization_ids` (Set of String) Allowed configured organization IDs. Requires explicit organization_id and conflicts with forbidden_organization_ids when both are nonempty. Falls back to comma-separated CATALYST_ALLOWED_ORGANIZATION_IDS. This checks routing configuration, not the authenticated caller's identity.
 - `client_id` (String) OAuth client ID. Falls back to `CATALYST_CLIENT_ID`. Requires client_secret and refresh_token.
 - `client_secret` (String, Sensitive) OAuth client secret. Falls back to `CATALYST_CLIENT_SECRET`.
-- `data_center` (String) Data center: `us`, `eu`, `in`, `au`, `ca`, `jp`, or `sa`. Falls back to `CATALYST_DATA_CENTER`, then `us` in Development. Production requires an explicit value.
+- `data_center` (String) Data center: `us`, `eu`, `in`, `au`, `ca`, `jp`, `sa`, or `ae`. Falls back to `CATALYST_DATA_CENTER`, then `us` in Development. Production requires an explicit value.
 - `environment` (String) `Development` or `Production`. Falls back to `CATALYST_ENVIRONMENT`, then `Development`.
 - `forbidden_organization_ids` (Set of String) Forbidden configured organization IDs. Requires explicit organization_id. Falls back to comma-separated CATALYST_FORBIDDEN_ORGANIZATION_IDS. An explicit empty set suppresses the environment fallback.
 - `organization_id` (String) Organization ID for the `CATALYST-ORG` header. Required when managing resources; optional for data sources. Falls back to `CATALYST_ORGANIZATION_ID`.

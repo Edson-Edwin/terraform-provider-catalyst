@@ -20,13 +20,14 @@ import (
 type SmartTrainMaterialResource struct{ client *catalyst.Client }
 
 type smartTrainResourceModel struct {
-	RoutingScope types.Object `tfsdk:"routing_scope"`
-	ID           types.String `tfsdk:"id"`
-	ProjectID    types.String `tfsdk:"project_id"`
-	BotID        types.String `tfsdk:"bot_id"`
-	URL          types.String `tfsdk:"url"`
-	Title        types.String `tfsdk:"title"`
-	Status       types.String `tfsdk:"status"`
+	RoutingScope    types.Object `tfsdk:"routing_scope"`
+	ID              types.String `tfsdk:"id"`
+	ProjectID       types.String `tfsdk:"project_id"`
+	BotID           types.String `tfsdk:"bot_id"`
+	URL             types.String `tfsdk:"url"`
+	Title           types.String `tfsdk:"title"`
+	Status          types.String `tfsdk:"status"`
+	CreationPending types.Bool   `tfsdk:"creation_pending"`
 }
 
 func NewSmartTrainMaterialResource() resource.Resource {
@@ -57,17 +58,24 @@ func (r *SmartTrainMaterialResource) ready(diags *diag.Diagnostics) bool {
 	return true
 }
 
+func (r *SmartTrainMaterialResource) validateRoutingScope(_ string, env string, diags *diag.Diagnostics) {
+	if env != "Development" {
+		diags.AddError("Unsupported SmartTrain environment", "SmartTrain materials require the Development environment.")
+	}
+}
+
 func (r *SmartTrainMaterialResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Experimental. Manage a URL-based training material for an existing ConvoKraft SmartTrain bot in Development. Requires an explicit organization and `ZIAPlatform.Convokraft.RAG.CREATE`, `.READ`, and `.DELETE`. Use a public HTTPS URL for material you intend the bot to learn. Create waits for the material record to be visible; training continues asynchronously. A URL or title change replaces the material, and deleting a record removes its trained knowledge. Import as `project_id/bot_id/material_id`, then configure the canonical URL reported by Catalyst. Verified offline.",
 		Attributes: map[string]schema.Attribute{
-			"id":         schema.StringAttribute{Computed: true, MarkdownDescription: "Material ID as an exact numeric string.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-			"project_id": schema.StringAttribute{Required: true, MarkdownDescription: "Existing Development project ID.", PlanModifiers: replace},
-			"bot_id":     schema.StringAttribute{Required: true, MarkdownDescription: "Existing Development bot ID with SmartTrain enabled.", PlanModifiers: replace},
-			"url":        schema.StringAttribute{Required: true, Sensitive: true, MarkdownDescription: "Public HTTPS URL of the HTML or text training material. Stored in Terraform state.", PlanModifiers: replace},
-			"title":      schema.StringAttribute{Required: true, MarkdownDescription: "Title of the training material.", PlanModifiers: replace},
-			"status":     schema.StringAttribute{Computed: true, MarkdownDescription: "Latest training status reported by Catalyst, when available."},
+			"id":               schema.StringAttribute{Computed: true, MarkdownDescription: "Material ID as an exact numeric string.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"project_id":       schema.StringAttribute{Required: true, MarkdownDescription: "Existing Development project ID.", PlanModifiers: replace},
+			"bot_id":           schema.StringAttribute{Required: true, MarkdownDescription: "Existing Development bot ID with SmartTrain enabled.", PlanModifiers: replace},
+			"url":              schema.StringAttribute{Required: true, Sensitive: true, MarkdownDescription: "Public HTTPS URL of the HTML or text training material. Stored in Terraform state.", PlanModifiers: replace},
+			"title":            schema.StringAttribute{Required: true, MarkdownDescription: "Title of the training material.", PlanModifiers: replace},
+			"status":           schema.StringAttribute{Computed: true, MarkdownDescription: "Latest training status reported by Catalyst, when available."},
+			"creation_pending": schema.BoolAttribute{Computed: true, MarkdownDescription: "Whether the accepted material ID still awaits matching inventory confirmation. Terraform retains the identity if visibility cannot be confirmed."},
 		},
 	}
 }
@@ -103,6 +111,13 @@ func (d *smartTrainResourceModel) populate(item *catalyst.SmartTrainMaterial) {
 	}
 	d.Title = types.StringPointerValue(item.Title)
 	d.Status = types.StringPointerValue(item.Status)
+	d.CreationPending = types.BoolValue(false)
+}
+
+// Legacy states have no visibility marker. Require a successful inventory
+// read before treating absence as evidence of external deletion.
+func (d smartTrainResourceModel) confirmed() bool {
+	return !d.CreationPending.IsUnknown() && !d.CreationPending.IsNull() && !d.CreationPending.ValueBool()
 }
 
 func (r *SmartTrainMaterialResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -115,6 +130,7 @@ func (r *SmartTrainMaterialResource) Create(ctx context.Context, req resource.Cr
 	item, err := r.client.CreateSmartTrainMaterial(ctx, project, bot, source, data.Title.ValueString())
 	if item != nil {
 		data.ID, data.Status = types.StringValue(string(item.ID)), types.StringNull()
+		data.CreationPending = types.BoolValue(true)
 		resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 	}
 	if err != nil {
@@ -137,6 +153,10 @@ func (r *SmartTrainMaterialResource) Read(ctx context.Context, req resource.Read
 	}
 	item, err := r.client.GetSmartTrainMaterial(ctx, data.ProjectID.ValueString(), data.BotID.ValueString(), data.ID.ValueString())
 	if errors.Is(err, catalyst.ErrSmartTrainMaterialNotFound) {
+		if !data.confirmed() {
+			resp.Diagnostics.AddError("SmartTrain material visibility unconfirmed", "Terraform retained this material ID. Verify the exact material in Catalyst and refresh again before retrying creation or deletion.")
+			return
+		}
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -146,6 +166,10 @@ func (r *SmartTrainMaterialResource) Read(ctx context.Context, req resource.Read
 	}
 	if !validURLMaterial(item) {
 		resp.Diagnostics.AddError("Unsupported SmartTrain material", "The resource requires a URL material with a valid HTTPS URL and title.")
+		return
+	}
+	if data.CreationPending.ValueBool() && (!catalyst.SmartTrainURLMatches(data.URL.ValueString(), item.URL) || data.Title.ValueString() != *item.Title) {
+		resp.Diagnostics.AddError("SmartTrain material readback differs", "Review the created record before retrying. Terraform retained the returned ID for recovery.")
 		return
 	}
 	data.populate(item)
@@ -165,10 +189,14 @@ func (r *SmartTrainMaterialResource) Delete(ctx context.Context, req resource.De
 	project, bot, id := data.ProjectID.ValueString(), data.BotID.ValueString(), data.ID.ValueString()
 	item, err := r.client.GetSmartTrainMaterial(ctx, project, bot, id)
 	if errors.Is(err, catalyst.ErrSmartTrainMaterialNotFound) {
+		if !data.confirmed() {
+			resp.Diagnostics.AddError("SmartTrain material visibility unconfirmed", "Terraform retained this material ID. Verify the exact material in Catalyst and refresh again before retrying deletion.")
+		}
 		return
 	}
-	if err == nil && (!validURLMaterial(item) || !catalyst.SmartTrainURLMatches(data.URL.ValueString(), item.URL)) {
-		resp.Diagnostics.AddError("Unable to verify SmartTrain material ownership", "Catalyst returned a material with a different URL or source type. Refresh and review it before deletion.")
+	if err == nil && (!validURLMaterial(item) || !catalyst.SmartTrainURLMatches(data.URL.ValueString(), item.URL) ||
+		(data.CreationPending.ValueBool() && data.Title.ValueString() != *item.Title)) {
+		resp.Diagnostics.AddError("Unable to verify SmartTrain material ownership", "Catalyst returned material metadata that differs from the saved URL, source type, or pending creation title. Refresh and review it before deletion.")
 		return
 	}
 	if err == nil {
