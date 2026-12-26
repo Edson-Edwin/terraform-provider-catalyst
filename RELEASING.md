@@ -20,7 +20,7 @@ For an independent live preview check, use the [Stratus tester walkthrough](exam
 Record the tester's commit, region, and create, update, stable-plan and deletion results.
 
 Before changing visibility, scan history and the current source with Gitleaks
-using the checked-in `.gitleaks.toml`, inspect every finding and review the diff.
+8.30.1 (the version pinned in CI) using the checked-in `.gitleaks.toml`, inspect every finding and review the diff.
 The sole exception recognizes a fixed public `all` enum in GNUmakefile; it must
 not be expanded into a file-wide exclusion. Do not publish `.trial/`, state,
 credentials, debug logs or local build artifacts as source.
